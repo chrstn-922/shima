@@ -27,6 +27,10 @@ public static class IslandPositionMath
     public const double CompanionGapDip = 5.0;
     public const double CompanionPillHeightDip = 16.0;
     public const double DragThresholdDip = 5.0;
+    public const double PullToDetachThresholdDip = 24.0;
+    public const double PushToDockSnapThresholdDip = 20.0;
+    public const double SwallowedBumpWidthDip = 48.0;
+    public const double SwallowedBumpHeightDip = 8.0;
 
     public static MonitorBounds GetEffectiveWorkArea(MonitorInfo monitor)
     {
@@ -39,6 +43,55 @@ public static class IslandPositionMath
 
     public static double Lerp(double from, double to, double progress) =>
         from + (to - from) * progress;
+
+    public static bool ShouldDetachFromDock(IslandStyle style, double pullDistanceDip) =>
+        style == IslandStyle.DockedNotch && pullDistanceDip >= PullToDetachThresholdDip;
+
+    public static bool ShouldSnapToEdge(IslandStyle style, double distanceToEdgeDip) =>
+        style == IslandStyle.FloatingPill && distanceToEdgeDip <= PushToDockSnapThresholdDip;
+
+    public static DipRect CalculateEdgeDockedVisualRect(
+        MonitorBounds workAreaPx,
+        double dpiScale,
+        double visualWidthDip,
+        double visualHeightDip,
+        ScreenEdge dockEdge,
+        double desiredOffsetDip)
+    {
+        var scale = GetEffectiveDpiScale(dpiScale);
+        var workLeft = workAreaPx.Left / scale;
+        var workTop = workAreaPx.Top / scale;
+        var workWidth = workAreaPx.Width / scale;
+        var workHeight = workAreaPx.Height / scale;
+
+        double left, top;
+        switch (dockEdge)
+        {
+            case ScreenEdge.Bottom:
+                var centerX = workLeft + workWidth / 2.0;
+                left = Math.Clamp(centerX + desiredOffsetDip - visualWidthDip / 2.0, workLeft, Math.Max(workLeft, workLeft + workWidth - visualWidthDip));
+                top = Math.Max(workTop, workTop + workHeight - visualHeightDip);
+                break;
+            case ScreenEdge.Left:
+                left = workLeft;
+                var centerYLeft = workTop + workHeight / 2.0;
+                top = Math.Clamp(centerYLeft + desiredOffsetDip - visualHeightDip / 2.0, workTop, Math.Max(workTop, workTop + workHeight - visualHeightDip));
+                break;
+            case ScreenEdge.Right:
+                left = Math.Max(workLeft, workLeft + workWidth - visualWidthDip);
+                var centerYRight = workTop + workHeight / 2.0;
+                top = Math.Clamp(centerYRight + desiredOffsetDip - visualHeightDip / 2.0, workTop, Math.Max(workTop, workTop + workHeight - visualHeightDip));
+                break;
+            case ScreenEdge.Top:
+            default:
+                var centerTopX = workLeft + workWidth / 2.0;
+                left = Math.Clamp(centerTopX + desiredOffsetDip - visualWidthDip / 2.0, workLeft, Math.Max(workLeft, workLeft + workWidth - visualWidthDip));
+                top = workTop;
+                break;
+        }
+
+        return new DipRect(left, top, visualWidthDip, visualHeightDip);
+    }
 
     public static (double InsetLeftDip, double VisualWidthDip, double VisualHeightDip) GetVisualDimensions(
         double fullSpecWidthDip,

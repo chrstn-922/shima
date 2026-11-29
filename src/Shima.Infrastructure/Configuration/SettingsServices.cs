@@ -91,6 +91,8 @@ public sealed class AppPreferencesService : IAppPreferencesService
             TargetMonitorMode = ToTargetMode(snapshot.MonitorSelectionMode),
             SpecificMonitorDeviceId = snapshot.SpecificMonitorDeviceId,
             IslandStyle = Enum.IsDefined(snapshot.IslandStyle) ? snapshot.IslandStyle : IslandStyle.DockedNotch,
+            DockEdge = Enum.IsDefined(snapshot.DockEdge) ? snapshot.DockEdge : ScreenEdge.Top,
+            SurfaceStyle = Enum.IsDefined(snapshot.SurfaceStyle) ? snapshot.SurfaceStyle : SurfaceStyle.SolidDark,
             LockIslandPosition = snapshot.LockIslandPosition,
             IslandOffsetXDip = double.IsFinite(snapshot.IslandOffsetXDip) ? snapshot.IslandOffsetXDip : 0.0,
             IslandFloatingTopOffsetDip = snapshot.IslandFloatingTopOffsetDip is { } floatingTop && double.IsFinite(floatingTop)
@@ -201,6 +203,8 @@ public sealed class AppPreferencesService : IAppPreferencesService
         MonitorSelectionMode = ToMonitorSelectionMode(raw.TargetMonitorMode),
         SpecificMonitorDeviceId = raw.SpecificMonitorDeviceId,
         IslandStyle = raw.IslandStyle,
+        DockEdge = raw.DockEdge,
+        SurfaceStyle = raw.SurfaceStyle,
         LockIslandPosition = raw.LockIslandPosition,
         IslandOffsetXDip = raw.IslandOffsetXDip,
         IslandFloatingTopOffsetDip = raw.IslandFloatingTopOffsetDip,

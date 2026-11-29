@@ -780,16 +780,15 @@ public sealed class IslandShellUiTests
         await host.PumpAsync();
         committedEvents.Should().BeEmpty();
 
-        // 2. Docked Notch drag constrains to horizontal top edge only
+        // 2. Docked Notch drag pulls down past threshold to detach into Floating Pill
         await host.RunAsync(() => harness.IslandWindow.SimulateDragGestureForTesting(140.0, 250.0));
         await Task.Delay(250);
         await host.PumpAsync();
 
         committedEvents.Should().ContainSingle();
         committedEvents[^1].OffsetXDip.Should().BeApproximately(140.0, 1.0);
-        committedEvents[^1].FloatingTopOffsetDip.Should().BeNull();
-        var workTopDip = IslandPositionMath.GetEffectiveWorkArea(harness.PrimaryMonitor).Top / harness.PrimaryMonitor.DpiScale;
-        (await host.RunAsync(() => harness.IslandWindow.CurrentVisualBoundsDip.Top)).Should().BeApproximately(workTopDip, 0.5);
+        committedEvents[^1].FloatingTopOffsetDip.Should().NotBeNull();
+        committedEvents[^1].NewStyle.Should().Be(IslandStyle.FloatingPill);
 
         // 3. Drop within 16 DIP of center snaps magnetically back to 0.0 with ease-out glide
         await host.RunAsync(() => harness.IslandWindow.SimulateDragGestureForTesting(-130.0, 0.0)); // lands at +10 DIP <= 16
@@ -871,6 +870,51 @@ public sealed class IslandShellUiTests
         (expandedRect.Right * scale).Should().BeLessOrEqualTo(workArea.Right + 1.0);
         (expandedRect.Top * scale).Should().BeGreaterOrEqualTo(workArea.Top - 1.0);
         (expandedRect.Bottom * scale).Should().BeLessOrEqualTo(workArea.Bottom + 1.0);
+    }
+
+    [Fact]
+    public async Task IslandWindow_HideForNowAndBumpRestore_OperatesCleanlyWithoutStateLoss()
+    {
+        using var host = new StaWpfTestHost();
+        await using var harness = await host.RunAsync(() => CreateHarness(host, reducedMotion: false));
+        await using var compHarness = await CreateMediaAndDeveloperHarnessAsync(harness);
+
+        await host.RunAsync(() => harness.IslandWindow.Show());
+        await host.PumpAsync();
+
+        compHarness.EmitMediaPlaying("Supermassive Black Hole", "Muse");
+        await host.PumpAsync();
+
+        // 1. Hide for now swallows the island into edge bump handle
+        await host.RunAsync(() => harness.IslandWindow.HideForNow(immediate: true));
+        await host.PumpAsync();
+
+        var (isSwallowed, bumpVis, surfaceVis) = await host.RunAsync(() =>
+        {
+            var bump = (FrameworkElement)harness.IslandWindow.FindName("SwallowedBumpHandle");
+            var surface = (FrameworkElement)harness.IslandWindow.FindName("MainIslandSurfaceHost");
+            return (harness.IslandWindow.IsSwallowed, bump.Visibility, surface.Visibility);
+        });
+
+        isSwallowed.Should().BeTrue();
+        bumpVis.Should().Be(Visibility.Visible);
+        surfaceVis.Should().Be(Visibility.Collapsed);
+
+        // 2. Clicking bump restores island with media still playing
+        await host.RunAsync(() => harness.IslandWindow.RestoreFromSwallowed(immediate: true));
+        await host.PumpAsync();
+
+        var (isRestored, restoredBumpVis, restoredSurfaceVis) = await host.RunAsync(() =>
+        {
+            var bump = (FrameworkElement)harness.IslandWindow.FindName("SwallowedBumpHandle");
+            var surface = (FrameworkElement)harness.IslandWindow.FindName("MainIslandSurfaceHost");
+            return (harness.IslandWindow.IsSwallowed, bump.Visibility, surface.Visibility);
+        });
+
+        isRestored.Should().BeFalse();
+        restoredBumpVis.Should().Be(Visibility.Collapsed);
+        restoredSurfaceVis.Should().Be(Visibility.Visible);
+        harness.StateManager.CompactActiveWidgetId.Should().Be(NowPlayingWidgetModule.Id);
     }
 
     [Theory]

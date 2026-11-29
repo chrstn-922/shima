@@ -5,6 +5,8 @@
     <Color x:Key="SurfaceCollapsedColor">#FF000000</Color>
     <Color x:Key="SurfaceExpandedColor">#FF000000</Color>
     <Color x:Key="SurfaceElevatedColor">#FF141414</Color>
+    <Color x:Key="SurfaceGlassmorphismColor">#B312141A</Color>
+    <Color x:Key="BorderGlassmorphismColor">#40FFFFFF</Color>
     <Color x:Key="SurfacePillButtonColor">#FF1E1E22</Color>
     <Color x:Key="SurfacePillButtonHoverColor">#FF2A2A32</Color>
     <Color x:Key="AccentColor">#FFFFFFFF</Color>
@@ -63,6 +65,8 @@
     <SolidColorBrush x:Key="SurfaceCollapsed" Color="{DynamicResource SurfaceCollapsedColor}" />
     <SolidColorBrush x:Key="SurfaceExpanded" Color="{DynamicResource SurfaceExpandedColor}" />
     <SolidColorBrush x:Key="SurfaceElevated" Color="{DynamicResource SurfaceElevatedColor}" />
+    <SolidColorBrush x:Key="SurfaceGlassmorphism" Color="{DynamicResource SurfaceGlassmorphismColor}" />
+    <SolidColorBrush x:Key="BorderGlassmorphism" Color="{DynamicResource BorderGlassmorphismColor}" />
     <SolidColorBrush x:Key="SurfacePillButton" Color="{DynamicResource SurfacePillButtonColor}" />
     <SolidColorBrush x:Key="SurfacePillButtonHover" Color="{DynamicResource SurfacePillButtonHoverColor}" />
     <SolidColorBrush x:Key="AccentBrush" Color="{DynamicResource AccentColor}" />

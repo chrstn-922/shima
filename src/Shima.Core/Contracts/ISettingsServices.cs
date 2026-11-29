@@ -6,6 +6,20 @@ public enum IslandStyle
     FloatingPill = 1
 }
 
+public enum ScreenEdge
+{
+    Top = 0,
+    Bottom = 1,
+    Left = 2,
+    Right = 3
+}
+
+public enum SurfaceStyle
+{
+    SolidDark = 0,
+    Glassmorphism = 1
+}
+
 /// <summary>
 /// Read-safe snapshot of user preferences across all 10 Settings navigation categories without exposing raw secret ciphertext or plaintext.
 /// </summary>
@@ -15,6 +29,8 @@ public sealed record AppPreferencesSnapshot
     public MonitorSelectionMode MonitorSelectionMode { get; init; } = MonitorSelectionMode.Primary;
     public string? SpecificMonitorDeviceId { get; init; }
     public IslandStyle IslandStyle { get; init; } = IslandStyle.DockedNotch;
+    public ScreenEdge DockEdge { get; init; } = ScreenEdge.Top;
+    public SurfaceStyle SurfaceStyle { get; init; } = SurfaceStyle.SolidDark;
     public bool LockIslandPosition { get; init; }
     public double IslandOffsetXDip { get; init; }
     public double? IslandFloatingTopOffsetDip { get; init; }

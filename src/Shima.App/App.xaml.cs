@@ -294,6 +294,10 @@ public partial class App : Application
                 _ = PersistCommittedPositionAsync(preferencesService, pos, _logger);
             };
 
+            islandWindow.AttachShellActionCallbacks(
+                () => Dispatcher.BeginInvoke(() => ShowOrActivateSettings(sectionTag: null)),
+                () => Dispatcher.Invoke(() => Shutdown(0)));
+
             var trayService = _serviceProvider.GetRequiredService<SystemTrayService>();
             trayService.Attach(
                 islandWindow,
@@ -463,7 +467,8 @@ public partial class App : Application
             var next = preferencesService.Current with
             {
                 IslandOffsetXDip = pos.OffsetXDip,
-                IslandFloatingTopOffsetDip = pos.FloatingTopOffsetDip
+                IslandFloatingTopOffsetDip = pos.FloatingTopOffsetDip,
+                IslandStyle = pos.NewStyle ?? preferencesService.Current.IslandStyle
             };
             await preferencesService.SaveAsync(next).ConfigureAwait(false);
         }
@@ -484,7 +489,9 @@ public partial class App : Application
             preferences.IslandStyle,
             preferences.LockIslandPosition,
             preferences.IslandOffsetXDip,
-            preferences.IslandFloatingTopOffsetDip);
+            preferences.IslandFloatingTopOffsetDip,
+            preferences.DockEdge,
+            preferences.SurfaceStyle);
 
     private void TryApplyGlobalHotkey(IGlobalHotkeyService hotkeyService, nint hwnd, string? rawGesture)
     {

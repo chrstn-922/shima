@@ -16,7 +16,8 @@ namespace Shima.Presentation.Shell;
 
 public sealed record IslandPositionCommittedEventArgs(
     double OffsetXDip,
-    double? FloatingTopOffsetDip);
+    double? FloatingTopOffsetDip,
+    IslandStyle? NewStyle = null);
 
 public partial class IslandWindow : Window
 {
@@ -74,7 +75,12 @@ public partial class IslandWindow : Window
     private MonitorInfo _currentMonitor;
     private MonitorSelectionMode _monitorSelectionMode = MonitorSelectionMode.Primary;
     private string? _specificMonitorDeviceId;
+    private ScreenEdge _dockEdge = ScreenEdge.Top;
+    private SurfaceStyle _surfaceStyle = SurfaceStyle.SolidDark;
     private IslandStyle _islandStyle = IslandStyle.DockedNotch;
+    private bool _isSwallowed;
+    private Action? _requestOpenSettings;
+    private Action? _requestQuit;
     private bool _lockIslandPosition;
     private double _persistedOffsetXDip;
     private double? _persistedFloatingTopOffsetDip;
@@ -434,11 +440,40 @@ public partial class IslandWindow : Window
         IslandStyle islandStyle,
         bool lockIslandPosition,
         double islandOffsetXDip,
-        double? islandFloatingTopOffsetDip)
+        double? islandFloatingTopOffsetDip) =>
+        ApplyBehaviorPreferences(
+            monitorSelectionMode,
+            specificMonitorDeviceId,
+            expandOnHover,
+            hoverExpandDelayMs,
+            autoCollapseDelayMs,
+            fullscreenBreakthroughAlerts,
+            islandStyle,
+            lockIslandPosition,
+            islandOffsetXDip,
+            islandFloatingTopOffsetDip,
+            ScreenEdge.Top,
+            SurfaceStyle.SolidDark);
+
+    public void ApplyBehaviorPreferences(
+        MonitorSelectionMode monitorSelectionMode,
+        string? specificMonitorDeviceId,
+        bool expandOnHover,
+        int hoverExpandDelayMs,
+        int autoCollapseDelayMs,
+        bool fullscreenBreakthroughAlerts,
+        IslandStyle islandStyle,
+        bool lockIslandPosition,
+        double islandOffsetXDip,
+        double? islandFloatingTopOffsetDip,
+        ScreenEdge dockEdge,
+        SurfaceStyle surfaceStyle)
     {
         var previousMonitorMode = _monitorSelectionMode;
         var previousDeviceId = _specificMonitorDeviceId;
         var previousStyle = _islandStyle;
+        var previousEdge = _dockEdge;
+        var previousSurfaceStyle = _surfaceStyle;
         var previousOffsetX = _persistedOffsetXDip;
         var previousFloatingTop = _persistedFloatingTopOffsetDip;
 
@@ -450,6 +485,8 @@ public partial class IslandWindow : Window
         _stateManager.FullscreenBreakthroughAlerts = fullscreenBreakthroughAlerts;
 
         _islandStyle = Enum.IsDefined(islandStyle) ? islandStyle : IslandStyle.DockedNotch;
+        _dockEdge = Enum.IsDefined(dockEdge) ? dockEdge : ScreenEdge.Top;
+        _surfaceStyle = Enum.IsDefined(surfaceStyle) ? surfaceStyle : SurfaceStyle.SolidDark;
         _lockIslandPosition = lockIslandPosition;
         if (_lockIslandPosition && (_isDragging || _dragArmed))
         {
@@ -472,10 +509,12 @@ public partial class IslandWindow : Window
         _currentMonitor = nextMonitor;
         SyncFullscreenForCurrentMonitor();
 
-        var styleChanged = previousStyle != _islandStyle;
+        var styleChanged = previousStyle != _islandStyle || previousEdge != _dockEdge || previousSurfaceStyle != _surfaceStyle;
         var positionChanged = Math.Abs(previousOffsetX - _persistedOffsetXDip) > 0.25
             || Math.Abs((previousFloatingTop ?? IslandPositionMath.DefaultFloatingTopMarginDip)
                         - (_persistedFloatingTopOffsetDip ?? IslandPositionMath.DefaultFloatingTopMarginDip)) > 0.25;
+
+        ApplySurfaceStyleTheme();
 
         var immediate = _hwnd == 0 || monitorChanged || _powerAndMotionMonitor.IsReducedMotionEnabled;
 
@@ -515,6 +554,104 @@ public partial class IslandWindow : Window
 
         PositionCommitted?.Invoke(this, new IslandPositionCommittedEventArgs(0.0, null));
     }
+
+    public bool IsSwallowed => _isSwallowed;
+
+    public void AttachShellActionCallbacks(Action requestOpenSettings, Action requestQuit)
+    {
+        _requestOpenSettings = requestOpenSettings;
+        _requestQuit = requestQuit;
+    }
+
+    public void HideForNow(bool immediate = false)
+    {
+        if (_isSwallowed)
+        {
+            return;
+        }
+
+        _isSwallowed = true;
+        var reduced = immediate || _powerAndMotionMonitor.IsReducedMotionEnabled;
+
+        if (reduced)
+        {
+            MainIslandSurfaceHost.Visibility = Visibility.Collapsed;
+            SwallowedBumpHandle.Visibility = Visibility.Visible;
+            SwallowedBumpHandle.Opacity = 1.0;
+        }
+        else
+        {
+            var anim = new DoubleAnimation(1.0, 0.0, TimeSpan.FromMilliseconds(160))
+            {
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+            };
+            anim.Completed += (_, _) =>
+            {
+                if (_isSwallowed)
+                {
+                    MainIslandSurfaceHost.Visibility = Visibility.Collapsed;
+                    SwallowedBumpHandle.Visibility = Visibility.Visible;
+                    var bumpAnim = new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(120))
+                    {
+                        EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+                    };
+                    SwallowedBumpHandle.BeginAnimation(OpacityProperty, bumpAnim);
+                }
+            };
+            MainIslandSurfaceHost.BeginAnimation(OpacityProperty, anim);
+        }
+    }
+
+    public void RestoreFromSwallowed(bool immediate = false)
+    {
+        if (!_isSwallowed)
+        {
+            return;
+        }
+
+        _isSwallowed = false;
+        var reduced = immediate || _powerAndMotionMonitor.IsReducedMotionEnabled;
+
+        SwallowedBumpHandle.Visibility = Visibility.Collapsed;
+        MainIslandSurfaceHost.Visibility = Visibility.Visible;
+
+        if (reduced)
+        {
+            MainIslandSurfaceHost.Opacity = 1.0;
+        }
+        else
+        {
+            var anim = new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(180))
+            {
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+            };
+            MainIslandSurfaceHost.BeginAnimation(OpacityProperty, anim);
+        }
+    }
+
+    private void OnWindowMouseRightButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (_isClickThroughActive || _isSwallowed)
+        {
+            return;
+        }
+
+        IslandContextMenu.IsOpen = true;
+        e.Handled = true;
+    }
+
+    private void OnHideForNowClicked(object sender, RoutedEventArgs e) => HideForNow();
+
+    private void OnMenuSettingsClicked(object sender, RoutedEventArgs e) => _requestOpenSettings?.Invoke();
+
+    private void OnMenuNotificationsClicked(object sender, RoutedEventArgs e)
+    {
+        _stateManager.IsNotificationsPaused = !_stateManager.IsNotificationsPaused;
+    }
+
+    private void OnMenuQuitClicked(object sender, RoutedEventArgs e) => _requestQuit?.Invoke();
+
+    private void OnSwallowedBumpClicked(object sender, MouseButtonEventArgs e) => RestoreFromSwallowed();
 
     public void ReanchorToPrimaryMonitor()
     {
@@ -1552,6 +1689,35 @@ public partial class IslandWindow : Window
         IslandShadowPath.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, surfaceBrushKey);
     }
 
+    private void ApplySurfaceStyleTheme()
+    {
+        if (_surfaceStyle == SurfaceStyle.Glassmorphism)
+        {
+            var glassBrush = TryFindResource("SurfaceGlassmorphism") as Brush;
+            var glassBorder = TryFindResource("BorderGlassmorphism") as Brush;
+            if (glassBrush is not null)
+            {
+                NotchSurfacePath.Fill = glassBrush;
+            }
+            if (glassBorder is not null)
+            {
+                NotchSurfacePath.Stroke = glassBorder;
+            }
+        }
+        else
+        {
+            var solidBrush = TryFindResource("SurfaceCollapsed") as Brush;
+            var solidBorder = TryFindResource("BorderHairline") as Brush;
+            if (solidBrush is not null)
+            {
+                NotchSurfacePath.Fill = solidBrush;
+            }
+            if (solidBorder is not null)
+            {
+                NotchSurfacePath.Stroke = solidBorder;
+            }
+        }
+    }
     private void UpdateCollapsedOverlayVisibility(IslandShellState state)
     {
         CollapsedOverlayContentPresenter.Visibility = state == IslandShellState.Collapsed
@@ -1807,7 +1973,15 @@ public partial class IslandWindow : Window
         }
         else
         {
-            _liveTopOffsetDip = 0.0;
+            // In DockedNotch, allow pulling down past threshold to trigger detachment
+            if (dyDip > 0.0)
+            {
+                _liveTopOffsetDip = ApplySoftEdgeClamp(dyDip, 0.0, workHeightDip - visualH);
+            }
+            else
+            {
+                _liveTopOffsetDip = 0.0;
+            }
         }
 
         ApplyResolvedPlacementFrame(allowOverscrollDuringDrag: !_powerAndMotionMonitor.IsReducedMotionEnabled);
@@ -1873,6 +2047,26 @@ public partial class IslandWindow : Window
 
         var workArea = IslandPositionMath.GetEffectiveWorkArea(_currentMonitor);
         var extraBottom = GetExtraCompanionWorkAreaClearanceDip(_currentVisualSpec);
+        IslandStyle? switchedStyle = null;
+
+        // Pull-to-detach check: If in DockedNotch and pulled down past threshold -> morph to FloatingPill
+        if (_islandStyle == IslandStyle.DockedNotch && IslandPositionMath.ShouldDetachFromDock(_islandStyle, _liveTopOffsetDip))
+        {
+            _islandStyle = IslandStyle.FloatingPill;
+            switchedStyle = IslandStyle.FloatingPill;
+            _persistedFloatingTopOffsetDip = _liveTopOffsetDip;
+            TransitionStyleAndPosition(immediate: reducedMotion);
+        }
+        // Push-to-dock check: If in FloatingPill and pushed near top edge (or snap distance) -> snap to DockedNotch
+        else if (_islandStyle == IslandStyle.FloatingPill && IslandPositionMath.ShouldSnapToEdge(_islandStyle, _liveTopOffsetDip))
+        {
+            _islandStyle = IslandStyle.DockedNotch;
+            switchedStyle = IslandStyle.DockedNotch;
+            _persistedFloatingTopOffsetDip = null;
+            _liveTopOffsetDip = 0.0;
+            TransitionStyleAndPosition(immediate: reducedMotion);
+        }
+
         var (resolvedOffsetX, resolvedFloatingTop, _) = IslandPositionMath.ResolveDropTarget(
             workArea,
             _currentMonitor.DpiScale,
@@ -1895,7 +2089,7 @@ public partial class IslandWindow : Window
 
         PositionCommitted?.Invoke(
             this,
-            new IslandPositionCommittedEventArgs(_persistedOffsetXDip, _persistedFloatingTopOffsetDip));
+            new IslandPositionCommittedEventArgs(_persistedOffsetXDip, _persistedFloatingTopOffsetDip, switchedStyle));
     }
 
     private Point SampleCursorScreenPosition(Point windowDipPoint)

@@ -25,7 +25,34 @@
         PreviewMouseMove="OnWindowPreviewMouseMove"
         PreviewMouseLeftButtonUp="OnWindowPreviewMouseLeftButtonUp"
         LostMouseCapture="OnWindowLostMouseCapture"
-        PreviewKeyDown="OnWindowPreviewKeyDown">
+        PreviewKeyDown="OnWindowPreviewKeyDown"
+        MouseRightButtonUp="OnWindowMouseRightButtonUp">
+    <Window.ContextMenu>
+        <ContextMenu x:Name="IslandContextMenu"
+                     Background="{DynamicResource SurfaceSettingsCard}"
+                     BorderBrush="{DynamicResource SettingsBorderSubtle}"
+                     BorderThickness="1"
+                     Foreground="{DynamicResource TextPrimary}"
+                     AutomationProperties.AutomationId="IslandContextMenu">
+            <MenuItem Header="Hide for now"
+                      Foreground="{DynamicResource TextPrimary}"
+                      Click="OnHideForNowClicked"
+                      AutomationProperties.AutomationId="MenuHideForNow" />
+            <MenuItem Header="Settings"
+                      Foreground="{DynamicResource TextPrimary}"
+                      Click="OnMenuSettingsClicked"
+                      AutomationProperties.AutomationId="MenuSettings" />
+            <MenuItem Header="Notifications"
+                      Foreground="{DynamicResource TextPrimary}"
+                      Click="OnMenuNotificationsClicked"
+                      AutomationProperties.AutomationId="MenuNotifications" />
+            <Separator Background="{DynamicResource SettingsBorderSubtle}" />
+            <MenuItem Header="Quit Shima"
+                      Foreground="{DynamicResource SettingsDangerTextColor}"
+                      Click="OnMenuQuitClicked"
+                      AutomationProperties.AutomationId="MenuQuit" />
+        </ContextMenu>
+    </Window.ContextMenu>
     <Window.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
@@ -217,6 +244,22 @@
                     <shell:WidgetHost x:Name="WidgetHostControl" />
                 </Grid>
             </Grid>
+
+            <!-- Swallowed edge bump handle peeking out at edge -->
+            <Border x:Name="SwallowedBumpHandle"
+                    Width="48"
+                    Height="8"
+                    CornerRadius="4"
+                    Background="{DynamicResource SurfaceCollapsed}"
+                    BorderBrush="{DynamicResource BorderHairline}"
+                    BorderThickness="1"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Top"
+                    Cursor="Hand"
+                    Visibility="Collapsed"
+                    MouseLeftButtonUp="OnSwallowedBumpClicked"
+                    AutomationProperties.Name="Restore hidden island"
+                    AutomationProperties.AutomationId="SwallowedBumpHandle" />
         </Grid>
     </Grid>
 </Window>

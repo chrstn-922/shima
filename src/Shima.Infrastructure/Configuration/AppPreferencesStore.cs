@@ -91,6 +91,8 @@ public sealed class AppPreferences
     public string? SpecificMonitorDeviceId { get; set; }
     [JsonConverter(typeof(IslandStyleJsonConverter))]
     public IslandStyle IslandStyle { get; set; } = IslandStyle.DockedNotch;
+    public ScreenEdge DockEdge { get; set; } = ScreenEdge.Top;
+    public SurfaceStyle SurfaceStyle { get; set; } = SurfaceStyle.SolidDark;
     public bool LockIslandPosition { get; set; }
     public double IslandOffsetXDip { get; set; }
     public double? IslandFloatingTopOffsetDip { get; set; }

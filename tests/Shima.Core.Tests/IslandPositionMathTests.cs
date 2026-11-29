@@ -180,4 +180,30 @@ public sealed class IslandPositionMathTests
         (endWindow.Left + 14.0 + 16.0).Should().BeApproximately(targetVisual.Left, 0.01);
         (endWindow.Top + 10.0).Should().BeApproximately(targetVisual.Top, 0.01);
     }
+
+    [Fact]
+    public void EdgeDockingAndGestureThresholds_ValidateCorrectly()
+    {
+        IslandPositionMath.ShouldDetachFromDock(IslandStyle.DockedNotch, 25.0).Should().BeTrue();
+        IslandPositionMath.ShouldDetachFromDock(IslandStyle.DockedNotch, 10.0).Should().BeFalse();
+        IslandPositionMath.ShouldDetachFromDock(IslandStyle.FloatingPill, 30.0).Should().BeFalse();
+
+        IslandPositionMath.ShouldSnapToEdge(IslandStyle.FloatingPill, 15.0).Should().BeTrue();
+        IslandPositionMath.ShouldSnapToEdge(IslandStyle.FloatingPill, 25.0).Should().BeFalse();
+        IslandPositionMath.ShouldSnapToEdge(IslandStyle.DockedNotch, 10.0).Should().BeFalse();
+
+        var workArea = new MonitorBounds(0, 0, 1920, 1080);
+        var topRect = IslandPositionMath.CalculateEdgeDockedVisualRect(workArea, 1.0, 136, 28, ScreenEdge.Top, 0.0);
+        topRect.Top.Should().Be(0.0);
+        topRect.Left.Should().Be(1920 / 2.0 - 136 / 2.0);
+
+        var bottomRect = IslandPositionMath.CalculateEdgeDockedVisualRect(workArea, 1.0, 136, 28, ScreenEdge.Bottom, 0.0);
+        bottomRect.Top.Should().Be(1080 - 28);
+
+        var leftRect = IslandPositionMath.CalculateEdgeDockedVisualRect(workArea, 1.0, 136, 28, ScreenEdge.Left, 0.0);
+        leftRect.Left.Should().Be(0.0);
+
+        var rightRect = IslandPositionMath.CalculateEdgeDockedVisualRect(workArea, 1.0, 136, 28, ScreenEdge.Right, 0.0);
+        rightRect.Left.Should().Be(1920 - 136);
+    }
 }
