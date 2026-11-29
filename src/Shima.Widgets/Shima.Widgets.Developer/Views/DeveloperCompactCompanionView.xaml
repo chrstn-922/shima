@@ -62,16 +62,16 @@
                      VerticalAlignment="Center"
                      AutomationProperties.AutomationId="DeveloperCompanionProgressBar" />
         <Border x:Name="CompanionSweepHighlight"
-                Width="44"
+                Width="64"
                 Height="4"
                 CornerRadius="2"
                 HorizontalAlignment="Left"
                 VerticalAlignment="Center"
-                Background="{DynamicResource AccentBrush}"
+                Background="{DynamicResource AgentStatusWorkingBrush}"
                 Opacity="0"
                 IsHitTestVisible="False">
             <Border.RenderTransform>
-                <TranslateTransform x:Name="CompanionSweepTransform" X="-44" />
+                <TranslateTransform x:Name="CompanionSweepTransform" X="-64" />
             </Border.RenderTransform>
         </Border>
     </Grid>

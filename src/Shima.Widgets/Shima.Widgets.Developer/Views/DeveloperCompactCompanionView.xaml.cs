@@ -9,12 +9,14 @@ namespace Shima.Widgets.Developer.Views;
 
 public partial class DeveloperCompactCompanionView : UserControl, IReducedMotionAware
 {
-    private const double SweepHighlightWidth = 44.0;
+    private const double MinSweepSegmentWidth = 44.0;
+    private const double MaxSweepSegmentWidth = 72.0;
 
     private readonly DeveloperWidgetViewModel _viewModel;
     private bool _isReducedMotion;
     private bool _isWorkingAnimationActive;
     private double _lastSweepSpanWidth;
+    private double _currentSegmentWidth = 64.0;
 
     public DeveloperCompactCompanionView(DeveloperWidgetViewModel viewModel)
     {
@@ -101,45 +103,54 @@ public partial class DeveloperCompactCompanionView : UserControl, IReducedMotion
         _isWorkingAnimationActive = true;
         var trackWidth = CompanionTrackRoot.ActualWidth > 16.0 ? CompanionTrackRoot.ActualWidth : 208.0;
         _lastSweepSpanWidth = trackWidth;
+        _currentSegmentWidth = Math.Clamp(trackWidth * 0.32, MinSweepSegmentWidth, MaxSweepSegmentWidth);
 
-        var sweepAnim = new DoubleAnimation(-SweepHighlightWidth, trackWidth, TimeSpan.FromMilliseconds(1250))
+        // Hold the underlying ProgressBar at 0% so only the traveling green bar animates across the track.
+        CompanionProgressBar.BeginAnimation(ProgressBar.ValueProperty, new DoubleAnimation(0.0, 0.0, TimeSpan.Zero));
+        CompanionProgressBar.BeginAnimation(OpacityProperty, null);
+        CompanionProgressBar.Opacity = 1.0;
+
+        CompanionSweepHighlight.Width = _currentSegmentWidth;
+        CompanionSweepHighlight.BeginAnimation(OpacityProperty, null);
+        CompanionSweepHighlight.Opacity = 1.0;
+
+        var sweepAnim = new DoubleAnimation(-_currentSegmentWidth, trackWidth, TimeSpan.FromMilliseconds(1250))
         {
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut },
+            EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut },
             RepeatBehavior = RepeatBehavior.Forever
         };
         CompanionSweepTransform.BeginAnimation(TranslateTransform.XProperty, sweepAnim);
-
-        CompanionSweepHighlight.BeginAnimation(OpacityProperty, null);
-        CompanionSweepHighlight.Opacity = 0.50;
-
-        var pulseAnim = new DoubleAnimation(1.0, 0.72, TimeSpan.FromMilliseconds(850))
-        {
-            AutoReverse = true,
-            RepeatBehavior = RepeatBehavior.Forever,
-            EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
-        };
-        CompanionProgressBar.BeginAnimation(OpacityProperty, pulseAnim);
     }
 
     private void StopSweepAnimation(bool immediate)
     {
+        var wasWorkingAnimationActive = _isWorkingAnimationActive;
         _isWorkingAnimationActive = false;
 
-        CompanionSweepTransform.BeginAnimation(TranslateTransform.XProperty, null);
-        CompanionSweepTransform.X = -SweepHighlightWidth;
-
-        if (immediate)
+        if (immediate || !wasWorkingAnimationActive || _viewModel.BarVisualState is DeveloperBarVisualState.Attention or DeveloperBarVisualState.ErrorFailed)
         {
+            CompanionSweepTransform.BeginAnimation(TranslateTransform.XProperty, null);
+            CompanionSweepTransform.X = -_currentSegmentWidth;
+
             CompanionSweepHighlight.BeginAnimation(OpacityProperty, null);
             CompanionSweepHighlight.Opacity = 0.0;
 
+            // Restore the bound static BarFillPercent (55% under Reduced Motion while Working, 100% for Attention/ErrorFailed, 0% for Idle).
+            CompanionProgressBar.BeginAnimation(ProgressBar.ValueProperty, null);
             CompanionProgressBar.BeginAnimation(OpacityProperty, null);
             CompanionProgressBar.Opacity = 1.0;
             return;
         }
 
+        // Transitioning out of Working to Finished/Idle: complete the bar to 100% and fade the traveling segment out.
         var easing = new CubicEase { EasingMode = EasingMode.EaseOut };
-        var settleFade = new DoubleAnimation(CompanionSweepHighlight.Opacity, 0.0, TimeSpan.FromMilliseconds(140))
+        var completeBarAnim = new DoubleAnimation(CompanionProgressBar.Value, 100.0, TimeSpan.FromMilliseconds(120))
+        {
+            EasingFunction = easing
+        };
+        CompanionProgressBar.BeginAnimation(ProgressBar.ValueProperty, completeBarAnim);
+
+        var settleFade = new DoubleAnimation(CompanionSweepHighlight.Opacity, 0.0, TimeSpan.FromMilliseconds(120))
         {
             EasingFunction = easing
         };
@@ -147,25 +158,13 @@ public partial class DeveloperCompactCompanionView : UserControl, IReducedMotion
         {
             if (!_isWorkingAnimationActive)
             {
+                CompanionSweepTransform.BeginAnimation(TranslateTransform.XProperty, null);
+                CompanionSweepTransform.X = -_currentSegmentWidth;
                 CompanionSweepHighlight.BeginAnimation(OpacityProperty, null);
                 CompanionSweepHighlight.Opacity = 0.0;
             }
         };
         CompanionSweepHighlight.BeginAnimation(OpacityProperty, settleFade);
-
-        var settleBar = new DoubleAnimation(CompanionProgressBar.Opacity, 1.0, TimeSpan.FromMilliseconds(140))
-        {
-            EasingFunction = easing
-        };
-        settleBar.Completed += (_, _) =>
-        {
-            if (!_isWorkingAnimationActive)
-            {
-                CompanionProgressBar.BeginAnimation(OpacityProperty, null);
-                CompanionProgressBar.Opacity = 1.0;
-            }
-        };
-        CompanionProgressBar.BeginAnimation(OpacityProperty, settleBar);
     }
 
     private void DispatchToUi(Action action)

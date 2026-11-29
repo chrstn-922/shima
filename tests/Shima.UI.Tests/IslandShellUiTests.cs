@@ -267,7 +267,7 @@ public sealed class IslandShellUiTests
         harness.StateManager.CompactActiveWidgetId.Should().Be(NowPlayingWidgetModule.Id);
         harness.StateManager.CompactCompanionWidgetId.Should().Be(DeveloperWidgetModule.Id);
 
-        var (mediaWithCompWidth, activeDotVis, compVis, compOpacity, compRectInMain, mainSize, compTextCount, isWorkingSweep) =
+        var (mediaWithCompWidth, activeDotVis, compVis, compOpacity, compRectInMain, mainSize, compTextCount, isWorkingSweep, sweepOpacity, workingBarValue) =
             await host.RunAsync(() =>
             {
                 harness.IslandWindow.UpdateLayout();
@@ -278,6 +278,8 @@ public sealed class IslandShellUiTests
                 var compHost = (FrameworkElement)harness.IslandWindow.FindName("ActiveCompanionHost");
                 var compPresenter = (ContentPresenter)harness.IslandWindow.FindName("ActiveCompanionContentPresenter");
                 var compView = (DeveloperCompactCompanionView)compPresenter.Content;
+                var sweepHighlight = (FrameworkElement)compView.FindName("CompanionSweepHighlight");
+                var bar = (ProgressBar)compView.FindName("CompanionProgressBar");
 
                 var topLeft = compHost.TranslatePoint(new Point(0, 0), mainHost);
                 var bottomRight = compHost.TranslatePoint(new Point(compHost.ActualWidth, compHost.ActualHeight), mainHost);
@@ -289,7 +291,9 @@ public sealed class IslandShellUiTests
                     new Rect(topLeft, bottomRight),
                     new Size(mainHost.ActualWidth, mainHost.ActualHeight),
                     CountDescendants<TextBlock>(compView),
-                    compView.IsWorkingSweepActive);
+                    compView.IsWorkingSweepActive,
+                    sweepHighlight.Opacity,
+                    bar.Value);
             });
 
         activeDotVis.Should().Be(Visibility.Visible);
@@ -302,6 +306,8 @@ public sealed class IslandShellUiTests
         compRectInMain.Bottom.Should().BeGreaterOrEqualTo(mainSize.Height - 5.0);
         compTextCount.Should().Be(0);
         isWorkingSweep.Should().BeTrue();
+        sweepOpacity.Should().BeApproximately(1.0, 0.05);
+        workingBarValue.Should().Be(0.0);
         compHarness.DeveloperModule.ViewModel.BarVisualState.Should().Be(DeveloperBarVisualState.Working);
         compHarness.DeveloperModule.ViewModel.BarFillBrushKey.Should().Be("AgentStatusWorkingBrush");
 
@@ -428,20 +434,24 @@ public sealed class IslandShellUiTests
         compHarness.EmitDeveloperSession(AgentStatus.Working, isFatalError: false);
         await host.PumpAsync();
 
-        var (openVis, openOpacity, openDotVis, sweepActive) = await host.RunAsync(() =>
+        var (openVis, openOpacity, openDotVis, sweepActive, sweepOpacity, staticBarValue) = await host.RunAsync(() =>
         {
             var activePresenter = (ContentPresenter)harness.IslandWindow.FindName("ActiveCustomContentPresenter");
             var nowPlayingView = (NowPlayingCompactView)activePresenter.Content;
             var dot = (FrameworkElement)nowPlayingView.FindName("PlayingAccentDot");
             var compHost = (FrameworkElement)harness.IslandWindow.FindName("ActiveCompanionHost");
             var compView = (DeveloperCompactCompanionView)((ContentPresenter)harness.IslandWindow.FindName("ActiveCompanionContentPresenter")).Content;
-            return (compHost.Visibility, compHost.Opacity, dot.Visibility, compView.IsWorkingSweepActive);
+            var sweepHighlight = (FrameworkElement)compView.FindName("CompanionSweepHighlight");
+            var bar = (ProgressBar)compView.FindName("CompanionProgressBar");
+            return (compHost.Visibility, compHost.Opacity, dot.Visibility, compView.IsWorkingSweepActive, sweepHighlight.Opacity, bar.Value);
         });
 
         openVis.Should().Be(Visibility.Visible);
         openOpacity.Should().Be(1.0);
         openDotVis.Should().Be(Visibility.Visible);
         sweepActive.Should().BeFalse();
+        sweepOpacity.Should().Be(0.0);
+        staticBarValue.Should().Be(55.0);
 
         // Finished clears immediately in zero duration
         compHarness.EmitDeveloperSession(AgentStatus.Finished, isFatalError: false);
@@ -460,6 +470,102 @@ public sealed class IslandShellUiTests
         closedVis.Should().Be(Visibility.Collapsed);
         closedContent.Should().BeNull();
         closedDotVis.Should().Be(Visibility.Visible);
+    }
+
+    [Fact]
+    public async Task DeveloperCompactCompanionView_WorkingAnimatesSweepAndHonorsReducedMotionToggle()
+    {
+        using var host = new StaWpfTestHost();
+        await using var harness = await host.RunAsync(() => CreateHarness(host, reducedMotion: false));
+        await using var compHarness = await CreateMediaAndDeveloperHarnessAsync(harness);
+
+        await host.RunAsync(() => harness.IslandWindow.Show());
+        await host.PumpAsync();
+
+        compHarness.EmitMediaPlaying("Starlight", "Muse");
+        compHarness.EmitDeveloperSession(AgentStatus.Working, isFatalError: false);
+        await Task.Delay(180);
+        await host.PumpAsync();
+
+        var (workingSweep, workingOpacity, workingBarValue, firstX) = await host.RunAsync(() =>
+        {
+            var compView = (DeveloperCompactCompanionView)((ContentPresenter)harness.IslandWindow.FindName("ActiveCompanionContentPresenter")).Content;
+            var sweepHighlight = (FrameworkElement)compView.FindName("CompanionSweepHighlight");
+            var sweepTransform = (System.Windows.Media.TranslateTransform)compView.FindName("CompanionSweepTransform");
+            var bar = (ProgressBar)compView.FindName("CompanionProgressBar");
+            return (compView.IsWorkingSweepActive, sweepHighlight.Opacity, bar.Value, sweepTransform.X);
+        });
+
+        workingSweep.Should().BeTrue();
+        workingOpacity.Should().BeApproximately(1.0, 0.05);
+        workingBarValue.Should().Be(0.0);
+
+        await Task.Delay(180);
+        await host.PumpAsync();
+
+        var secondX = await host.RunAsync(() =>
+        {
+            var compView = (DeveloperCompactCompanionView)((ContentPresenter)harness.IslandWindow.FindName("ActiveCompanionContentPresenter")).Content;
+            return ((System.Windows.Media.TranslateTransform)compView.FindName("CompanionSweepTransform")).X;
+        });
+        secondX.Should().NotBe(firstX);
+
+        // Toggle Reduced Motion on while Working -> falls back to static fill
+        await host.RunAsync(() =>
+        {
+            var compView = (DeveloperCompactCompanionView)((ContentPresenter)harness.IslandWindow.FindName("ActiveCompanionContentPresenter")).Content;
+            compView.SetReducedMotion(true);
+        });
+        await host.PumpAsync();
+
+        var (rmSweep, rmOpacity, rmBarValue) = await host.RunAsync(() =>
+        {
+            var compView = (DeveloperCompactCompanionView)((ContentPresenter)harness.IslandWindow.FindName("ActiveCompanionContentPresenter")).Content;
+            var sweepHighlight = (FrameworkElement)compView.FindName("CompanionSweepHighlight");
+            var bar = (ProgressBar)compView.FindName("CompanionProgressBar");
+            return (compView.IsWorkingSweepActive, sweepHighlight.Opacity, bar.Value);
+        });
+
+        rmSweep.Should().BeFalse();
+        rmOpacity.Should().Be(0.0);
+        rmBarValue.Should().Be(55.0);
+
+        // Toggle Reduced Motion back off while Working -> resumes traveling sweep
+        await host.RunAsync(() =>
+        {
+            var compView = (DeveloperCompactCompanionView)((ContentPresenter)harness.IslandWindow.FindName("ActiveCompanionContentPresenter")).Content;
+            compView.SetReducedMotion(false);
+        });
+        await host.PumpAsync();
+
+        var (resumedSweep, resumedOpacity, resumedBarValue) = await host.RunAsync(() =>
+        {
+            var compView = (DeveloperCompactCompanionView)((ContentPresenter)harness.IslandWindow.FindName("ActiveCompanionContentPresenter")).Content;
+            var sweepHighlight = (FrameworkElement)compView.FindName("CompanionSweepHighlight");
+            var bar = (ProgressBar)compView.FindName("CompanionProgressBar");
+            return (compView.IsWorkingSweepActive, sweepHighlight.Opacity, bar.Value);
+        });
+
+        resumedSweep.Should().BeTrue();
+        resumedOpacity.Should().BeApproximately(1.0, 0.05);
+        resumedBarValue.Should().Be(0.0);
+
+        // Transitioning to Attention keeps static 100% amber bar
+        compHarness.EmitDeveloperSession(AgentStatus.AwaitingApproval, isFatalError: false);
+        await Task.Delay(200);
+        await host.PumpAsync();
+
+        var (attnSweep, attnOpacity, attnBarValue) = await host.RunAsync(() =>
+        {
+            var compView = (DeveloperCompactCompanionView)((ContentPresenter)harness.IslandWindow.FindName("ActiveCompanionContentPresenter")).Content;
+            var sweepHighlight = (FrameworkElement)compView.FindName("CompanionSweepHighlight");
+            var bar = (ProgressBar)compView.FindName("CompanionProgressBar");
+            return (compView.IsWorkingSweepActive, sweepHighlight.Opacity, bar.Value);
+        });
+
+        attnSweep.Should().BeFalse();
+        attnOpacity.Should().Be(0.0);
+        attnBarValue.Should().Be(100.0);
     }
 
     [Fact]
