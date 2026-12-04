@@ -1,0 +1,168 @@
+<demos:WhatsNewDemoSceneBase x:Class="Shima.Presentation.WhatsNew.Demos.HideForNowDemo"
+                             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                             xmlns:demos="clr-namespace:Shima.Presentation.WhatsNew.Demos"
+                             AutomationProperties.AutomationId="HideForNowDemo">
+    <Border Background="{DynamicResource SettingsGlassStageBackdropBrush}"
+            BorderBrush="{DynamicResource SettingsBorderSubtle}"
+            BorderThickness="1"
+            CornerRadius="{DynamicResource CornerRadiusCard}"
+            ClipToBounds="True">
+        <Viewbox Stretch="Uniform" Margin="20">
+            <Grid Width="640" Height="320">
+                <Border Width="540"
+                        Height="248"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Top"
+                        Margin="0,12,0,0"
+                        Background="{DynamicResource SurfaceSettingsInput}"
+                        BorderBrush="{DynamicResource SettingsBorderSubtle}"
+                        BorderThickness="1.5"
+                        CornerRadius="14"
+                        ClipToBounds="True">
+                    <Canvas Width="540" Height="248">
+                        <Border Width="540"
+                                Height="1"
+                                Canvas.Left="0"
+                                Canvas.Top="0"
+                                Background="{DynamicResource SettingsHairlineHighlight}" />
+
+                        <!-- Flush hidden top-edge bump handle -->
+                        <Border x:Name="HiddenEdgeBump"
+                                Width="92"
+                                Height="6"
+                                Canvas.Left="224"
+                                Canvas.Top="0"
+                                CornerRadius="0,0,4,4"
+                                Background="{DynamicResource SurfacePillButtonHover}"
+                                BorderBrush="{DynamicResource BorderThinMono}"
+                                BorderThickness="1,0,1,1"
+                                Opacity="0" />
+
+                        <!-- Main docked island notch -->
+                        <Grid x:Name="DockedNotchGroup"
+                              Width="188"
+                              Height="34"
+                              Canvas.Left="176"
+                              Canvas.Top="0">
+                            <Path x:Name="DockedNotchPath"
+                                  Fill="{DynamicResource SurfaceCollapsed}"
+                                  Stroke="{DynamicResource BorderThinMono}"
+                                  StrokeThickness="1"
+                                  Stretch="None" />
+                            <StackPanel Orientation="Horizontal"
+                                        HorizontalAlignment="Center"
+                                        VerticalAlignment="Center">
+                                <Ellipse Width="7"
+                                         Height="7"
+                                         Fill="{DynamicResource AccentBrush}"
+                                         Margin="0,0,7,0"
+                                         VerticalAlignment="Center" />
+                                <TextBlock Text="14:32"
+                                           FontFamily="{DynamicResource ShimaFontFamily}"
+                                           FontSize="12"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextPrimary}"
+                                           VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Grid>
+
+                        <!-- Dark capsule right-click context menu -->
+                        <Border x:Name="CapsuleContextMenu"
+                                Width="168"
+                                Canvas.Left="186"
+                                Canvas.Top="42"
+                                CornerRadius="12"
+                                Padding="6"
+                                Background="{DynamicResource SurfaceElevated}"
+                                BorderBrush="{DynamicResource SettingsBorderSubtle}"
+                                BorderThickness="1"
+                                Opacity="0">
+                            <StackPanel>
+                                <Border x:Name="HideMenuRow"
+                                        CornerRadius="8"
+                                        Padding="10,7"
+                                        Background="Transparent">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Path Grid.Column="0"
+                                              Data="{DynamicResource IconEyeOff}"
+                                              Width="14"
+                                              Height="14"
+                                              Stretch="Uniform"
+                                              Stroke="{DynamicResource TextPrimary}"
+                                              StrokeThickness="1.6"
+                                              VerticalAlignment="Center"
+                                              Margin="0,0,9,0" />
+                                        <TextBlock Grid.Column="1"
+                                                   Text="Hide for now"
+                                                   FontFamily="{DynamicResource ShimaFontFamily}"
+                                                   FontSize="12"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource TextPrimary}"
+                                                   VerticalAlignment="Center" />
+                                    </Grid>
+                                </Border>
+                                <Border CornerRadius="8"
+                                        Padding="10,7">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Path Grid.Column="0"
+                                              Data="{DynamicResource IconSliders}"
+                                              Width="14"
+                                              Height="14"
+                                              Stretch="Uniform"
+                                              Stroke="{DynamicResource TextMuted}"
+                                              StrokeThickness="1.6"
+                                              VerticalAlignment="Center"
+                                              Margin="0,0,9,0" />
+                                        <TextBlock Grid.Column="1"
+                                                   Text="Open Settings"
+                                                   FontFamily="{DynamicResource ShimaFontFamily}"
+                                                   FontSize="12"
+                                                   Foreground="{DynamicResource TextMuted}"
+                                                   VerticalAlignment="Center" />
+                                    </Grid>
+                                </Border>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Pointer indicator -->
+                        <Grid x:Name="CursorDot"
+                              Width="18"
+                              Height="18"
+                              Canvas.Left="270"
+                              Canvas.Top="16"
+                              IsHitTestVisible="False">
+                            <Ellipse Fill="{DynamicResource PickerReticleOuterBrush}"
+                                     Stroke="{DynamicResource PickerReticleInnerBrush}"
+                                     StrokeThickness="2" />
+                        </Grid>
+                    </Canvas>
+                </Border>
+
+                <Border HorizontalAlignment="Center"
+                        VerticalAlignment="Bottom"
+                        Margin="0,0,0,10"
+                        CornerRadius="12"
+                        Padding="14,5"
+                        Background="{DynamicResource SurfaceSettingsCard}"
+                        BorderBrush="{DynamicResource SettingsBorderSubtle}"
+                        BorderThickness="1">
+                    <TextBlock x:Name="PhaseCaptionText"
+                               Text="Right-click and choose Hide for now"
+                               FontFamily="{DynamicResource ShimaFontFamily}"
+                               FontSize="12"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource SettingsTextPrimary}" />
+                </Border>
+            </Grid>
+        </Viewbox>
+    </Border>
+</demos:WhatsNewDemoSceneBase>

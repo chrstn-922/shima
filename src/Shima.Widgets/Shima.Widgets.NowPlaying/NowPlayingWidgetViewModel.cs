@@ -38,6 +38,8 @@ public sealed class NowPlayingWidgetViewModel : INotifyPropertyChanged
     private bool _showSeekUnsupportedHint;
     private string _title = "Nothing playing";
     private string _artistSubtitle = "Play media in any supported app";
+    private string _sourceAppName = string.Empty;
+    private string _mediaSourceLabel = "Idle";
     private string _statusLabel = "Idle";
     private string _compactTitle = string.Empty;
     private string _elapsedText = "0:00";
@@ -128,6 +130,18 @@ public sealed class NowPlayingWidgetViewModel : INotifyPropertyChanged
     {
         get => _artistSubtitle;
         private set => SetField(ref _artistSubtitle, value);
+    }
+
+    public string SourceAppName
+    {
+        get => _sourceAppName;
+        private set => SetField(ref _sourceAppName, value);
+    }
+
+    public string MediaSourceLabel
+    {
+        get => _mediaSourceLabel;
+        private set => SetField(ref _mediaSourceLabel, value);
     }
 
     public string StatusLabel
@@ -290,6 +304,8 @@ public sealed class NowPlayingWidgetViewModel : INotifyPropertyChanged
                 ShowSeekUnsupportedHint = false;
                 Title = "Nothing playing";
                 ArtistSubtitle = "Play media in any supported app";
+                SourceAppName = string.Empty;
+                MediaSourceLabel = "Idle";
                 StatusLabel = "Idle";
                 CompactTitle = string.Empty;
                 ElapsedText = "0:00";
@@ -302,6 +318,28 @@ public sealed class NowPlayingWidgetViewModel : INotifyPropertyChanged
             return;
         }
 
+        var statusLabel = snapshot.PlaybackState switch
+        {
+            MediaPlaybackState.Playing => "Playing",
+            MediaPlaybackState.Paused => "Paused",
+            MediaPlaybackState.Stopped => "Stopped",
+            MediaPlaybackState.Changing => "Buffering",
+            _ => "Ready"
+        };
+
+        var sourceAppName = MediaSourceNameResolver.ResolveSourceAppName(
+            snapshot.SourceAppId,
+            snapshot.Title,
+            snapshot.Artist,
+            snapshot.AlbumTitle,
+            snapshot.SourceWindowTitle) ?? string.Empty;
+
+        var mediaSourceLabel = string.IsNullOrEmpty(sourceAppName)
+            ? statusLabel
+            : snapshot.PlaybackState == MediaPlaybackState.Playing
+                ? sourceAppName
+                : $"{sourceAppName} · {statusLabel}";
+
         var displayTitle = string.IsNullOrWhiteSpace(snapshot.Title) ? "Unknown Track" : snapshot.Title.Trim();
         var artistPart = snapshot.Artist?.Trim() ?? string.Empty;
         var albumPart = snapshot.AlbumTitle?.Trim() ?? string.Empty;
@@ -311,16 +349,7 @@ public sealed class NowPlayingWidgetViewModel : INotifyPropertyChanged
                 ? artistPart
                 : !string.IsNullOrEmpty(albumPart)
                     ? albumPart
-                    : string.IsNullOrWhiteSpace(snapshot.SourceAppId) ? "Active Media Session" : snapshot.SourceAppId;
-
-        var statusLabel = snapshot.PlaybackState switch
-        {
-            MediaPlaybackState.Playing => "Playing",
-            MediaPlaybackState.Paused => "Paused",
-            MediaPlaybackState.Stopped => "Stopped",
-            MediaPlaybackState.Changing => "Buffering",
-            _ => "Ready"
-        };
+                    : string.IsNullOrEmpty(sourceAppName) ? "Active Media Session" : sourceAppName;
 
         var compact = string.IsNullOrEmpty(artistPart)
             ? displayTitle
@@ -342,6 +371,8 @@ public sealed class NowPlayingWidgetViewModel : INotifyPropertyChanged
             ShowSeekUnsupportedHint = !canSeek;
             Title = displayTitle;
             ArtistSubtitle = subtitle;
+            SourceAppName = sourceAppName;
+            MediaSourceLabel = mediaSourceLabel;
             StatusLabel = statusLabel;
             CompactTitle = compact;
             DurationSeconds = hasDuration ? snapshot.Duration.TotalSeconds : 1.0;
@@ -353,7 +384,7 @@ public sealed class NowPlayingWidgetViewModel : INotifyPropertyChanged
             }
 
             PlayPauseActionLabel = snapshot.IsPlaying ? "Pause playback" : "Play track";
-            AccessibleStatus = $"Now Playing: {displayTitle}, {subtitle}, {statusLabel}";
+            AccessibleStatus = $"Now Playing: {displayTitle}, {subtitle}, {mediaSourceLabel}";
         });
     }
 

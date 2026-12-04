@@ -11,7 +11,7 @@ public partial class DeveloperSettingsView : UserControl
     {
         _viewModel = viewModel ?? throw new ArgumentNullException(nameof(viewModel));
         InitializeComponent();
-        _viewModel.AttachUiDispatcher(DispatchToUi);
+        _viewModel.AttachFallbackUiDispatcher(DispatchToUi);
         DataContext = _viewModel;
     }
 
@@ -21,7 +21,7 @@ public partial class DeveloperSettingsView : UserControl
         {
             action();
         }
-        else
+        else if (!Dispatcher.HasShutdownStarted && !Dispatcher.HasShutdownFinished)
         {
             Dispatcher.BeginInvoke(action);
         }

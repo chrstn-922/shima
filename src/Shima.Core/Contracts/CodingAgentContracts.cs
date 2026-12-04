@@ -66,7 +66,8 @@ public sealed record AgentSessionSnapshot(
     string? PendingRequestId,
     bool HasActionablePermissionRequest,
     DateTimeOffset StartedAtUtc,
-    DateTimeOffset LastUpdatedAtUtc);
+    DateTimeOffset LastUpdatedAtUtc,
+    double? ProgressRatio = null);
 
 public sealed record HookInstallResult(
     bool Success,

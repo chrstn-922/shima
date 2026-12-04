@@ -1,0 +1,258 @@
+<Window x:Class="Shima.Presentation.WhatsNew.WhatsNewWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="What's new with Shima?"
+        Width="640"
+        Height="536"
+        MinWidth="560"
+        MinHeight="490"
+        WindowStartupLocation="CenterScreen"
+        WindowStyle="None"
+        AllowsTransparency="False"
+        ResizeMode="NoResize"
+        Background="{DynamicResource SurfaceSettingsWindow}"
+        SnapsToDevicePixels="True"
+        UseLayoutRounding="True"
+        AutomationProperties.AutomationId="WhatsNewWindow">
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/Shima.Presentation;component/Theming/ThemeTokens.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+
+            <Style x:Key="HeaderCloseButtonStyle" TargetType="Button">
+                <Setter Property="Width" Value="30" />
+                <Setter Property="Height" Value="30" />
+                <Setter Property="Cursor" Value="Hand" />
+                <Setter Property="Background" Value="{DynamicResource SurfacePillButton}" />
+                <Setter Property="Foreground" Value="{DynamicResource SettingsTextMuted}" />
+                <Setter Property="BorderBrush" Value="{DynamicResource SettingsBorderSubtle}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="FontFamily" Value="{DynamicResource ShimaFontFamily}" />
+                <Setter Property="FontSize" Value="14" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="Bd"
+                                    CornerRadius="8"
+                                    Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SurfacePillButtonHover}" />
+                                    <Setter Property="Foreground" Value="{DynamicResource SettingsTextPrimary}" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <Style x:Key="SecondaryNavButtonStyle" TargetType="Button">
+                <Setter Property="Padding" Value="16,8" />
+                <Setter Property="Cursor" Value="Hand" />
+                <Setter Property="Background" Value="{DynamicResource SurfacePillButton}" />
+                <Setter Property="Foreground" Value="{DynamicResource SettingsTextPrimary}" />
+                <Setter Property="BorderBrush" Value="{DynamicResource SettingsBorderSubtle}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="FontFamily" Value="{DynamicResource ShimaFontFamily}" />
+                <Setter Property="FontSize" Value="13" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="Bd"
+                                    CornerRadius="8"
+                                    Padding="{TemplateBinding Padding}"
+                                    Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SurfacePillButtonHover}" />
+                                </Trigger>
+                                <Trigger Property="IsEnabled" Value="False">
+                                    <Setter Property="Opacity" Value="0.38" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <Style x:Key="PrimaryNavButtonStyle" TargetType="Button">
+                <Setter Property="Padding" Value="18,8" />
+                <Setter Property="MinWidth" Value="92" />
+                <Setter Property="Cursor" Value="Hand" />
+                <Setter Property="Background" Value="{DynamicResource SettingsPrimaryButton}" />
+                <Setter Property="Foreground" Value="{DynamicResource SettingsPrimaryButtonText}" />
+                <Setter Property="BorderBrush" Value="{DynamicResource SettingsPrimaryButton}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="FontFamily" Value="{DynamicResource ShimaFontFamily}" />
+                <Setter Property="FontSize" Value="13" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="Bd"
+                                    CornerRadius="8"
+                                    Padding="{TemplateBinding Padding}"
+                                    Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter Property="Opacity" Value="0.92" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+        </ResourceDictionary>
+    </Window.Resources>
+
+    <Border x:Name="WhatsNewRootContainer"
+            Background="{DynamicResource SurfaceSettingsWindow}"
+            BorderBrush="{DynamicResource SettingsBorderSubtle}"
+            BorderThickness="1"
+            RenderTransformOrigin="0.5,0.5"
+            Padding="26,20,26,22">
+        <Border.RenderTransform>
+            <ScaleTransform x:Name="WhatsNewOpenScaleTransform" ScaleX="1" ScaleY="1" />
+        </Border.RenderTransform>
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- Draggable Header: Title + v1.1.0 Pill Badge + Top-Right Close Button -->
+            <Grid Grid.Row="0"
+                  Margin="0,0,0,18"
+                  Background="Transparent"
+                  MouseLeftButtonDown="OnHeaderMouseLeftButtonDown">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <Path Grid.Column="0"
+                      Data="{StaticResource IconSparkles}"
+                      Width="18"
+                      Height="18"
+                      Stretch="Uniform"
+                      Stroke="{DynamicResource BorderAuroraGlow}"
+                      StrokeThickness="1.8"
+                      VerticalAlignment="Center"
+                      Margin="0,0,10,0" />
+
+                <TextBlock Grid.Column="1"
+                           Text="What's new with Shima?"
+                           FontFamily="{DynamicResource ShimaFontFamily}"
+                           FontSize="17"
+                           FontWeight="Bold"
+                           Foreground="{DynamicResource SettingsTextPrimary}"
+                           VerticalAlignment="Center" />
+
+                <Border Grid.Column="2"
+                        HorizontalAlignment="Left"
+                        VerticalAlignment="Center"
+                        Margin="10,0,0,0"
+                        CornerRadius="10"
+                        Padding="9,2.5"
+                        Background="{DynamicResource SettingsNavSelected}"
+                        BorderBrush="{DynamicResource SettingsBorderSubtle}"
+                        BorderThickness="1">
+                    <TextBlock x:Name="VersionBadgeText"
+                               Text="v1.1.0"
+                               FontFamily="{DynamicResource ShimaMonoFontFamily}"
+                               FontSize="11"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource SettingsTextMuted}"
+                               AutomationProperties.AutomationId="WhatsNewVersionBadge" />
+                </Border>
+
+                <Button Grid.Column="3"
+                        x:Name="CloseWhatsNewButton"
+                        Content="&#x00D7;"
+                        Style="{StaticResource HeaderCloseButtonStyle}"
+                        Click="OnCloseClicked"
+                        AutomationProperties.Name="Close What's New"
+                        AutomationProperties.AutomationId="CloseWhatsNewButton" />
+            </Grid>
+
+            <!-- Live Demo Showcase Stage -->
+            <ContentPresenter Grid.Row="1"
+                              x:Name="DemoScenePresenter"
+                              Margin="0,0,0,18"
+                              AutomationProperties.AutomationId="WhatsNewDemoPresenter" />
+
+            <!-- Layman Headline & Description Card -->
+            <StackPanel x:Name="SlideCopyPanel" Grid.Row="2" Margin="2,0,2,20">
+                <StackPanel.RenderTransform>
+                    <TranslateTransform x:Name="SlideCopyTranslateTransform" Y="0" />
+                </StackPanel.RenderTransform>
+                <TextBlock x:Name="SlideHeadlineText"
+                           Text="Fresh Styles &amp; Glowing Borders"
+                           FontFamily="{DynamicResource ShimaFontFamily}"
+                           FontSize="18"
+                           FontWeight="Bold"
+                           Foreground="{DynamicResource SettingsTextPrimary}"
+                           Margin="0,0,0,6"
+                           AutomationProperties.AutomationId="WhatsNewSlideHeadline" />
+                <TextBlock x:Name="SlideBodyText"
+                           Text="Switch between solid dark and frosted glass, or turn on the new Thin and glowing Aurora borders."
+                           FontFamily="{DynamicResource ShimaFontFamily}"
+                           FontSize="13.5"
+                           LineHeight="20"
+                           Foreground="{DynamicResource SettingsTextMuted}"
+                           TextWrapping="Wrap"
+                           MinHeight="42"
+                           AutomationProperties.AutomationId="WhatsNewSlideBody" />
+            </StackPanel>
+
+            <!-- Footer: Progress Dots + Back / Next (Got it on final slide) -->
+            <Grid Grid.Row="3">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0"
+                            x:Name="ProgressDotsPanel"
+                            Orientation="Horizontal"
+                            VerticalAlignment="Center"
+                            AutomationProperties.AutomationId="WhatsNewProgressDots" />
+
+                <StackPanel Grid.Column="2"
+                            Orientation="Horizontal"
+                            VerticalAlignment="Center">
+                    <Button x:Name="BackButton"
+                            Content="Back"
+                            Style="{StaticResource SecondaryNavButtonStyle}"
+                            Margin="0,0,10,0"
+                            Click="OnBackClicked"
+                            AutomationProperties.AutomationId="WhatsNewBackButton" />
+                    <Button x:Name="NextOrDoneButton"
+                            Content="Next"
+                            Style="{StaticResource PrimaryNavButtonStyle}"
+                            Click="OnNextOrDoneClicked"
+                            AutomationProperties.AutomationId="WhatsNewNextButton" />
+                </StackPanel>
+            </Grid>
+        </Grid>
+    </Border>
+</Window>

@@ -4,6 +4,8 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
+using Shima.Core.Contracts;
 
 namespace Shima.Presentation.Shell;
 
@@ -21,13 +23,27 @@ public sealed record WidgetDotViewModel(
     string SwitchActionLabel,
     string DotAutomationId);
 
-public partial class WidgetHost : UserControl
+public partial class WidgetHost : UserControl, IReducedMotionAware, IIslandBorderStyleAware
 {
     public const int MaxVisibleDots = 8;
+    private const double WidgetSwitchSlideDip = 7.0;
+    private static readonly TimeSpan WidgetSwitchDuration = TimeSpan.FromMilliseconds(150);
 
     private readonly List<WidgetSlotItem> _slots = [];
     private readonly Dictionary<string, object?> _resolvedContents = new(StringComparer.Ordinal);
+    private readonly CubicEase _switchEase = CreateSwitchEase();
     private string? _selectedWidgetId;
+    private string? _lastAnimatedWidgetId;
+    private int _transitionGeneration;
+    private bool _isReducedMotionEnabled;
+    private IslandBorderStyle _borderStyle = IslandBorderStyle.Classic;
+
+    private static CubicEase CreateSwitchEase()
+    {
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        ease.Freeze();
+        return ease;
+    }
 
     public WidgetHost()
     {
@@ -44,6 +60,68 @@ public partial class WidgetHost : UserControl
     public string? SelectedWidgetId => _selectedWidgetId;
 
     public event EventHandler<string>? SelectedWidgetChanged;
+
+    public void SetReducedMotion(bool isReducedMotion)
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            if (!Dispatcher.HasShutdownStarted && !Dispatcher.HasShutdownFinished)
+            {
+                Dispatcher.BeginInvoke(() => SetReducedMotion(isReducedMotion));
+            }
+
+            return;
+        }
+
+        _isReducedMotionEnabled = isReducedMotion;
+        if (isReducedMotion)
+        {
+            CancelWidgetSwitchAnimation();
+        }
+
+        if (ActiveWidgetContentPresenter.Content is IReducedMotionAware activeAware)
+        {
+            activeAware.SetReducedMotion(isReducedMotion);
+        }
+
+        foreach (var cachedContent in _resolvedContents.Values)
+        {
+            if (cachedContent is IReducedMotionAware cachedAware
+                && !ReferenceEquals(cachedContent, ActiveWidgetContentPresenter.Content))
+            {
+                cachedAware.SetReducedMotion(isReducedMotion);
+            }
+        }
+    }
+
+    public void SetIslandBorderStyle(IslandBorderStyle borderStyle)
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            if (!Dispatcher.HasShutdownStarted && !Dispatcher.HasShutdownFinished)
+            {
+                Dispatcher.BeginInvoke(() => SetIslandBorderStyle(borderStyle));
+            }
+
+            return;
+        }
+
+        _borderStyle = borderStyle;
+
+        if (ActiveWidgetContentPresenter.Content is IIslandBorderStyleAware activeAware)
+        {
+            activeAware.SetIslandBorderStyle(borderStyle);
+        }
+
+        foreach (var cachedContent in _resolvedContents.Values)
+        {
+            if (cachedContent is IIslandBorderStyleAware cachedAware
+                && !ReferenceEquals(cachedContent, ActiveWidgetContentPresenter.Content))
+            {
+                cachedAware.SetIslandBorderStyle(borderStyle);
+            }
+        }
+    }
 
     public void SetSlots(IReadOnlyList<WidgetSlotItem> slots, string? selectedWidgetId = null)
     {
@@ -76,14 +154,17 @@ public partial class WidgetHost : UserControl
         RefreshView();
     }
 
-    public void SelectWidget(string widgetId)
+    public void SelectWidget(string widgetId) => SelectWidgetInternal(widgetId, explicitDirection: null);
+
+    private void SelectWidgetInternal(string widgetId, int? explicitDirection)
     {
         if (string.IsNullOrWhiteSpace(widgetId))
         {
             return;
         }
 
-        if (!_slots.Any(slot => string.Equals(slot.WidgetId, widgetId, StringComparison.Ordinal)))
+        var nextIndex = _slots.FindIndex(slot => string.Equals(slot.WidgetId, widgetId, StringComparison.Ordinal));
+        if (nextIndex < 0)
         {
             return;
         }
@@ -93,8 +174,11 @@ public partial class WidgetHost : UserControl
             return;
         }
 
+        var prevIndex = _slots.FindIndex(slot => string.Equals(slot.WidgetId, _selectedWidgetId, StringComparison.Ordinal));
+        var direction = explicitDirection ?? (prevIndex >= 0 && nextIndex < prevIndex ? -1 : 1);
+
         _selectedWidgetId = widgetId;
-        RefreshView();
+        RefreshView(direction);
         SelectedWidgetChanged?.Invoke(this, widgetId);
     }
 
@@ -118,16 +202,27 @@ public partial class WidgetHost : UserControl
             nextIndex += _slots.Count;
         }
 
-        SelectWidget(_slots[nextIndex].WidgetId);
+        SelectWidgetInternal(_slots[nextIndex].WidgetId, delta > 0 ? 1 : -1);
     }
 
-    private void RefreshView()
+    private void CancelWidgetSwitchAnimation()
+    {
+        _transitionGeneration++;
+        ActiveWidgetContentPresenter.BeginAnimation(OpacityProperty, null);
+        ActiveWidgetTranslateTransform.BeginAnimation(TranslateTransform.YProperty, null);
+        ActiveWidgetContentPresenter.Opacity = 1.0;
+        ActiveWidgetTranslateTransform.Y = 0.0;
+    }
+
+    private void RefreshView(int? slideDirection = null)
     {
         var activeSlot = _slots.FirstOrDefault(
             slot => string.Equals(slot.WidgetId, _selectedWidgetId, StringComparison.Ordinal));
 
         if (activeSlot is null)
         {
+            _lastAnimatedWidgetId = null;
+            CancelWidgetSwitchAnimation();
             ActiveWidgetContentPresenter.Content = null;
             ActiveWidgetContentPresenter.Visibility = Visibility.Collapsed;
             EmptyStatePanel.Visibility = Visibility.Visible;
@@ -156,12 +251,55 @@ public partial class WidgetHost : UserControl
 
         if (content is not null)
         {
+            if (content is IReducedMotionAware motionAware)
+            {
+                motionAware.SetReducedMotion(_isReducedMotionEnabled);
+            }
+
+            if (content is IIslandBorderStyleAware borderAware)
+            {
+                borderAware.SetIslandBorderStyle(_borderStyle);
+            }
+
+            var isWidgetSwitch = _lastAnimatedWidgetId is not null
+                && !string.Equals(_lastAnimatedWidgetId, activeSlot.WidgetId, StringComparison.Ordinal);
+            _lastAnimatedWidgetId = activeSlot.WidgetId;
+
             ActiveWidgetContentPresenter.Content = content;
             ActiveWidgetContentPresenter.Visibility = Visibility.Visible;
             EmptyStatePanel.Visibility = Visibility.Collapsed;
+
+            CancelWidgetSwitchAnimation();
+            if (isWidgetSwitch && !_isReducedMotionEnabled && IsVisible && slideDirection.HasValue)
+            {
+                var gen = _transitionGeneration;
+                var fromY = (slideDirection.Value >= 0 ? 1 : -1) * WidgetSwitchSlideDip;
+                ActiveWidgetContentPresenter.Opacity = 0.0;
+                ActiveWidgetTranslateTransform.Y = fromY;
+
+                var fadeAnim = new DoubleAnimation(0.0, 1.0, WidgetSwitchDuration) { EasingFunction = _switchEase };
+                var slideAnim = new DoubleAnimation(fromY, 0.0, WidgetSwitchDuration) { EasingFunction = _switchEase };
+                fadeAnim.Completed += (_, _) =>
+                {
+                    if (_transitionGeneration != gen)
+                    {
+                        return;
+                    }
+
+                    ActiveWidgetContentPresenter.BeginAnimation(OpacityProperty, null);
+                    ActiveWidgetTranslateTransform.BeginAnimation(TranslateTransform.YProperty, null);
+                    ActiveWidgetContentPresenter.Opacity = 1.0;
+                    ActiveWidgetTranslateTransform.Y = 0.0;
+                };
+
+                ActiveWidgetContentPresenter.BeginAnimation(OpacityProperty, fadeAnim);
+                ActiveWidgetTranslateTransform.BeginAnimation(TranslateTransform.YProperty, slideAnim);
+            }
         }
         else
         {
+            _lastAnimatedWidgetId = null;
+            CancelWidgetSwitchAnimation();
             ActiveWidgetContentPresenter.Content = null;
             ActiveWidgetContentPresenter.Visibility = Visibility.Collapsed;
             EmptyStatePanel.Visibility = Visibility.Visible;

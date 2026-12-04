@@ -8,42 +8,69 @@
     </UserControl.Resources>
 
     <Grid VerticalAlignment="Center">
-        <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="Auto" />
-            <ColumnDefinition Width="*" />
-            <ColumnDefinition Width="Auto" />
-        </Grid.ColumnDefinitions>
+        <Grid x:Name="HorizontalLayout" VerticalAlignment="Center">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
 
-        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,0">
+            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,0">
+                <Ellipse Width="7"
+                         Height="7"
+                         VerticalAlignment="Center"
+                         Margin="0,0,6,0"
+                         Fill="{DynamicResource AccentBrush}" />
+                <TextBlock Text="{Binding CompactPhaseShortLabel}"
+                           VerticalAlignment="Center"
+                           FontFamily="{DynamicResource ShimaFontFamily}"
+                           FontSize="11"
+                           FontWeight="Medium"
+                           Foreground="{DynamicResource TextMuted}" />
+            </StackPanel>
+
+            <TextBlock Grid.Column="1"
+                       Text="{Binding CountdownDisplay}"
+                       VerticalAlignment="Center"
+                       HorizontalAlignment="Center"
+                       FontFamily="{DynamicResource ShimaFontFamily}"
+                       FontSize="12"
+                       FontWeight="SemiBold"
+                       Typography.NumeralAlignment="Tabular"
+                       Foreground="{DynamicResource TextPrimary}" />
+
+            <Ellipse Grid.Column="2"
+                     Width="5"
+                     Height="5"
+                     Margin="8,0,0,0"
+                     VerticalAlignment="Center"
+                     Fill="{DynamicResource AgentStatusWorkingBrush}"
+                     Visibility="{Binding HasActiveZenEffects, Converter={StaticResource BoolToVis}}" />
+        </Grid>
+
+        <StackPanel x:Name="VerticalLayout"
+                    Orientation="Vertical"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Visibility="Collapsed">
             <Ellipse Width="7"
                      Height="7"
-                     VerticalAlignment="Center"
-                     Margin="0,0,6,0"
+                     HorizontalAlignment="Center"
+                     Margin="0,0,0,6"
                      Fill="{DynamicResource AccentBrush}" />
-            <TextBlock Text="{Binding CompactPhaseShortLabel}"
-                       VerticalAlignment="Center"
+            <TextBlock Text="{Binding CountdownDisplay}"
+                       HorizontalAlignment="Center"
                        FontFamily="{DynamicResource ShimaFontFamily}"
-                       FontSize="11"
-                       FontWeight="Medium"
-                       Foreground="{DynamicResource TextMuted}" />
+                       FontSize="10"
+                       FontWeight="SemiBold"
+                       Typography.NumeralAlignment="Tabular"
+                       Foreground="{DynamicResource TextPrimary}" />
+            <Ellipse Width="5"
+                     Height="5"
+                     Margin="0,6,0,0"
+                     HorizontalAlignment="Center"
+                     Fill="{DynamicResource AgentStatusWorkingBrush}"
+                     Visibility="{Binding HasActiveZenEffects, Converter={StaticResource BoolToVis}}" />
         </StackPanel>
-
-        <TextBlock Grid.Column="1"
-                   Text="{Binding CountdownDisplay}"
-                   VerticalAlignment="Center"
-                   HorizontalAlignment="Center"
-                   FontFamily="{DynamicResource ShimaFontFamily}"
-                   FontSize="12"
-                   FontWeight="SemiBold"
-                   Typography.NumeralAlignment="Tabular"
-                   Foreground="{DynamicResource TextPrimary}" />
-
-        <Ellipse Grid.Column="2"
-                 Width="5"
-                 Height="5"
-                 Margin="8,0,0,0"
-                 VerticalAlignment="Center"
-                 Fill="{DynamicResource AgentStatusWorkingBrush}"
-                 Visibility="{Binding HasActiveZenEffects, Converter={StaticResource BoolToVis}}" />
     </Grid>
 </UserControl>

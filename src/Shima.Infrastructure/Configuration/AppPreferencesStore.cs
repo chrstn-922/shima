@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Shima.Core.Contracts;
+using Shima.Core.Shell;
 using Shima.Infrastructure.Storage;
 
 namespace Shima.Infrastructure.Configuration;
@@ -83,6 +84,41 @@ public sealed class TargetMonitorModeJsonConverter : JsonConverter<TargetMonitor
         writer.WriteStringValue(value.ToString());
 }
 
+public sealed class IslandBorderStyleJsonConverter : JsonConverter<IslandBorderStyle>
+{
+    public override IslandBorderStyle Read(
+        ref Utf8JsonReader reader,
+        Type typeToConvert,
+        JsonSerializerOptions options)
+    {
+        if (reader.TokenType == JsonTokenType.String)
+        {
+            var value = reader.GetString();
+            return Enum.TryParse<IslandBorderStyle>(value, ignoreCase: true, out var parsed)
+                && Enum.IsDefined(parsed)
+                ? parsed
+                : IslandBorderStyle.Classic;
+        }
+
+        if (reader.TokenType == JsonTokenType.Number
+            && reader.TryGetInt32(out var numeric)
+            && Enum.IsDefined(typeof(IslandBorderStyle), numeric))
+        {
+            return (IslandBorderStyle)numeric;
+        }
+
+        if (reader.TokenType == JsonTokenType.Null)
+        {
+            return IslandBorderStyle.Classic;
+        }
+
+        throw new JsonException($"Invalid island border style token '{reader.TokenType}'.");
+    }
+
+    public override void Write(Utf8JsonWriter writer, IslandBorderStyle value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(value.ToString());
+}
+
 public sealed class AppPreferences
 {
     public int SchemaVersion { get; set; } = 1;
@@ -93,6 +129,8 @@ public sealed class AppPreferences
     public IslandStyle IslandStyle { get; set; } = IslandStyle.DockedNotch;
     public ScreenEdge DockEdge { get; set; } = ScreenEdge.Top;
     public SurfaceStyle SurfaceStyle { get; set; } = SurfaceStyle.SolidDark;
+    [JsonConverter(typeof(IslandBorderStyleJsonConverter))]
+    public IslandBorderStyle BorderStyle { get; set; } = IslandBorderStyle.Classic;
     public bool LockIslandPosition { get; set; }
     public double IslandOffsetXDip { get; set; }
     public double? IslandFloatingTopOffsetDip { get; set; }
@@ -111,6 +149,7 @@ public sealed class AppPreferences
     public byte[]? OpenCodeServerPassword { get; set; }
     public bool UpdatesOfflineMode { get; set; }
     public byte[]? LicenseState { get; set; }
+    public string LastSeenWhatsNewVersion { get; set; } = string.Empty;
 }
 
 public sealed class AppPreferencesStore
@@ -158,6 +197,21 @@ public sealed class AppPreferencesStore
             result.IslandStyle = IslandStyle.DockedNotch;
         }
 
+        if (!Enum.IsDefined(result.DockEdge))
+        {
+            result.DockEdge = ScreenEdge.Top;
+        }
+
+        if (!Enum.IsDefined(result.SurfaceStyle))
+        {
+            result.SurfaceStyle = SurfaceStyle.SolidDark;
+        }
+
+        if (!Enum.IsDefined(result.BorderStyle))
+        {
+            result.BorderStyle = IslandBorderStyle.Classic;
+        }
+
         if (!double.IsFinite(result.IslandOffsetXDip))
         {
             result.IslandOffsetXDip = 0.0;
@@ -177,6 +231,8 @@ public sealed class AppPreferencesStore
         {
             result.OpenCodeEndpointUrl = null;
         }
+
+        result.LastSeenWhatsNewVersion = WhatsNewVersionGate.NormalizeVersion(result.LastSeenWhatsNewVersion);
 
         return result;
     }

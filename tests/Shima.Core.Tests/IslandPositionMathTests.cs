@@ -206,4 +206,40 @@ public sealed class IslandPositionMathTests
         var rightRect = IslandPositionMath.CalculateEdgeDockedVisualRect(workArea, 1.0, 136, 28, ScreenEdge.Right, 0.0);
         rightRect.Left.Should().Be(1920 - 136);
     }
+
+    [Fact]
+    public void SideEdgeSnapAndDetachMath_ValidatesLeftRightTopThresholdsAndOffsets()
+    {
+        IslandPositionMath.ShouldDetachFromDock(IslandStyle.EdgeDock, 24.0).Should().BeTrue();
+        IslandPositionMath.ShouldDetachFromDock(IslandStyle.EdgeDock, 12.0).Should().BeFalse();
+
+        var workArea = new MonitorBounds(0, 0, 1920, 1080);
+
+        // Even at default FloatingPill topOffset = 12 DIP, pushing near Left/Right capsule bounds selects Left/Right
+        var nearLeftCapsule = new DipRect(10.0, 12.0, 112.0, 28.0);
+        IslandPositionMath.ResolveFloatingSnapEdge(workArea, 1.0, nearLeftCapsule).Should().Be(ScreenEdge.Left);
+
+        var nearRightCapsule = new DipRect(1920.0 - 112.0 - 8.0, 200.0, 112.0, 28.0);
+        IslandPositionMath.ResolveFloatingSnapEdge(workArea, 1.0, nearRightCapsule).Should().Be(ScreenEdge.Right);
+
+        // Outside snap threshold (> 20 DIP) returns null (remains FloatingPill)
+        var awayFromEdges = new DipRect(32.0, 30.0, 112.0, 28.0);
+        IslandPositionMath.ResolveFloatingSnapEdge(workArea, 1.0, awayFromEdges).Should().BeNull();
+
+        // Near Top center selects Top
+        var nearTopCenter = new DipRect(904.0, 8.0, 112.0, 28.0);
+        IslandPositionMath.ResolveFloatingSnapEdge(workArea, 1.0, nearTopCenter).Should().Be(ScreenEdge.Top);
+
+        // EdgeDock vertical offset calculation and clamping
+        var offsetY = IslandPositionMath.CalculateEdgeDockOffsetForVisualRect(
+            workArea,
+            1.0,
+            new DipRect(0.0, 200.0, 112.0, 28.0),
+            ScreenEdge.Left);
+        offsetY.Should().BeApproximately((200.0 + 14.0) - 540.0, 0.01);
+
+        IslandPositionMath.ResolveEdgeDockDropOffset(workArea, 1.0, 112.0, 28.0, ScreenEdge.Left, 10.0).Should().Be(0.0);
+        IslandPositionMath.ResolveEdgeDockDropOffset(workArea, 1.0, 112.0, 28.0, ScreenEdge.Right, -9999.0)
+            .Should().BeApproximately(-526.0, 0.01);
+    }
 }

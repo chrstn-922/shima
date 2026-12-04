@@ -295,7 +295,11 @@ public sealed class IslandStateManager : IIslandStateManager, IDisposable
                 _compactSlots.Remove(key);
             }
 
-            if (_compactSlots.Count == 0)
+            var primarySlots = _compactSlots.Values
+                .Where(slot => slot.Priority != CompactPillPriority.CompanionOnly)
+                .ToList();
+
+            if (primarySlots.Count == 0)
             {
                 _isCompactActive = false;
                 _compactPillBadgeText = null;
@@ -304,7 +308,7 @@ public sealed class IslandStateManager : IIslandStateManager, IDisposable
             }
             else
             {
-                var winner = _compactSlots.Values
+                var winner = primarySlots
                     .OrderByDescending(slot => slot.Priority)
                     .ThenByDescending(slot => slot.Sequence)
                     .First();
@@ -315,7 +319,7 @@ public sealed class IslandStateManager : IIslandStateManager, IDisposable
                 _compactCompanionWidgetId = winner.Priority == CompactPillPriority.Normal
                     ? _compactSlots.Values
                         .Where(slot => !string.Equals(slot.PublicWidgetId, winner.PublicWidgetId, StringComparison.Ordinal)
-                            && slot.Priority == CompactPillPriority.Background
+                            && slot.Priority is CompactPillPriority.Background or CompactPillPriority.CompanionOnly
                             && !string.IsNullOrWhiteSpace(slot.PublicWidgetId))
                         .OrderByDescending(slot => slot.Sequence)
                         .Select(slot => slot.PublicWidgetId)

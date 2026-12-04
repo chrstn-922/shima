@@ -3,7 +3,8 @@ namespace Shima.Core.Contracts;
 public enum IslandStyle
 {
     DockedNotch = 0,
-    FloatingPill = 1
+    FloatingPill = 1,
+    EdgeDock = 2
 }
 
 public enum ScreenEdge
@@ -20,6 +21,13 @@ public enum SurfaceStyle
     Glassmorphism = 1
 }
 
+public enum IslandBorderStyle
+{
+    Classic = 0,
+    ThinMono = 1,
+    AuroraGlow = 2
+}
+
 /// <summary>
 /// Read-safe snapshot of user preferences across all 10 Settings navigation categories without exposing raw secret ciphertext or plaintext.
 /// </summary>
@@ -31,6 +39,7 @@ public sealed record AppPreferencesSnapshot
     public IslandStyle IslandStyle { get; init; } = IslandStyle.DockedNotch;
     public ScreenEdge DockEdge { get; init; } = ScreenEdge.Top;
     public SurfaceStyle SurfaceStyle { get; init; } = SurfaceStyle.SolidDark;
+    public IslandBorderStyle BorderStyle { get; init; } = IslandBorderStyle.Classic;
     public bool LockIslandPosition { get; init; }
     public double IslandOffsetXDip { get; init; }
     public double? IslandFloatingTopOffsetDip { get; init; }
@@ -49,6 +58,7 @@ public sealed record AppPreferencesSnapshot
     public bool HasOpenCodeServerPassword { get; init; }
     public bool UpdatesOfflineMode { get; init; }
     public bool HasLicenseKey { get; init; }
+    public string LastSeenWhatsNewVersion { get; init; } = string.Empty;
 }
 
 /// <summary>

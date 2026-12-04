@@ -110,6 +110,49 @@ public sealed class MediaAndAudioTests
     }
 
     [Fact]
+    public async Task MediaSessionAdapter_CapturesBrowserWindowTitle_OnlyForBrowserSessions()
+    {
+        var now = new DateTimeOffset(2026, 12, 4, 8, 0, 0, TimeSpan.Zero);
+        var source = new FakeMediaSessionSource();
+        var resolverCalls = new List<string>();
+
+        var browserHandle = new FakeMediaSessionHandle("chrome.exe")
+        {
+            Properties = new RawMediaProperties("Track", "Artist", "", null, null),
+            Playback = new RawPlaybackInfo(MediaPlaybackState.Playing, true, false, false, false),
+            Timeline = new RawTimelineInfo(TimeSpan.Zero, TimeSpan.FromMinutes(3), TimeSpan.Zero, now)
+        };
+        source.CurrentHandle = browserHandle;
+
+        using var adapter = new MediaSessionAdapter(
+            source,
+            utcNowProvider: () => now,
+            browserWindowTitleResolver: appId =>
+            {
+                resolverCalls.Add(appId);
+                return "Song - YouTube Music - Google Chrome";
+            });
+
+        await adapter.StartAsync();
+
+        resolverCalls.Should().Equal("chrome.exe");
+        adapter.CurrentSession!.SourceWindowTitle.Should().Be("Song - YouTube Music - Google Chrome");
+
+        var desktopHandle = new FakeMediaSessionHandle("Spotify.exe")
+        {
+            Properties = new RawMediaProperties("Track 2", "Artist 2", "", null, null),
+            Playback = new RawPlaybackInfo(MediaPlaybackState.Playing, true, false, false, false),
+            Timeline = new RawTimelineInfo(TimeSpan.Zero, TimeSpan.FromMinutes(3), TimeSpan.Zero, now)
+        };
+        source.CurrentHandle = desktopHandle;
+        source.RaiseCurrentSessionChanged();
+        await WaitUntilAsync(() => adapter.CurrentSession?.SourceAppId == "Spotify.exe");
+
+        resolverCalls.Should().HaveCount(1);
+        adapter.CurrentSession!.SourceWindowTitle.Should().BeNull();
+    }
+
+    [Fact]
     public async Task AudioMixerAdapter_DebouncesRapidSessionChurnFor150ms_AndStopsIdleTimerWhenSettled()
     {
         var now = new DateTimeOffset(2026, 11, 22, 8, 10, 0, TimeSpan.Zero);

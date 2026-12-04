@@ -1,12 +1,24 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-                    xmlns:sys="clr-namespace:System;assembly=System.Runtime">
-    <!-- Midnight default palette tokens (spec section 5.3.5) -->
+                    xmlns:sys="clr-namespace:System;assembly=System.Runtime"
+                    xmlns:theming="clr-namespace:Shima.Presentation.Theming">
+    <!-- =========================================================================
+         Color Tokens — 1:1 with unslop/shima-settings.html :root & Midnight spec
+         ========================================================================= -->
     <Color x:Key="SurfaceCollapsedColor">#FF000000</Color>
     <Color x:Key="SurfaceExpandedColor">#FF000000</Color>
     <Color x:Key="SurfaceElevatedColor">#FF141414</Color>
     <Color x:Key="SurfaceGlassmorphismColor">#B312141A</Color>
-    <Color x:Key="BorderGlassmorphismColor">#40FFFFFF</Color>
+    <Color x:Key="BorderGlassmorphismTopColor">#66FFFFFF</Color>
+    <Color x:Key="BorderGlassmorphismColor">#3DFFFFFF</Color>
+    <Color x:Key="BorderGlassmorphismBottomColor">#4DFFFFFF</Color>
+    <Color x:Key="BorderThinMonoColor">#D9E2E8F0</Color>
+    <Color x:Key="AuroraGlowTealColor">#FF2DD4BF</Color>
+    <Color x:Key="AuroraGlowCyanColor">#FF22D3EE</Color>
+    <Color x:Key="AuroraGlowBlueColor">#FF3B82F6</Color>
+    <Color x:Key="AuroraGlowMagentaColor">#FFD946EF</Color>
+    <Color x:Key="AuroraGlowAmberColor">#FFF59E0B</Color>
+    <Color x:Key="AuroraAmbientGlowColor">#FF22D3EE</Color>
     <Color x:Key="SurfacePillButtonColor">#FF1E1E22</Color>
     <Color x:Key="SurfacePillButtonHoverColor">#FF2A2A32</Color>
     <Color x:Key="AccentColor">#FFFFFFFF</Color>
@@ -17,16 +29,23 @@
     <Color x:Key="DotInactiveColor">#4DFFFFFF</Color>
     <Color x:Key="FocusRingColor">#FFFFFFFF</Color>
     <Color x:Key="DropShadowColor">#FF000000</Color>
+    <Color x:Key="HitTestTransparentColor">#01000000</Color>
 
-    <!-- Settings Shell & Modal Surface Tokens -->
+    <!-- Settings Shell & Neutral Chrome Tokens (isolated from island preset overrides) -->
     <Color x:Key="SurfaceSettingsWindowColor">#FF0D0E12</Color>
     <Color x:Key="SurfaceSettingsSidebarColor">#FF12141A</Color>
     <Color x:Key="SurfaceSettingsCardColor">#FF171A22</Color>
     <Color x:Key="SurfaceSettingsInputColor">#FF101218</Color>
     <Color x:Key="SettingsBorderSubtleColor">#FF252936</Color>
     <Color x:Key="SettingsNavSelectedColor">#FF202534</Color>
+    <Color x:Key="SettingsTextPrimaryColor">#FFF8FAFC</Color>
+    <Color x:Key="SettingsTextMutedColor">#FF94A3B8</Color>
+    <Color x:Key="SettingsHairlineDividerColor">#12F8FAFC</Color>
+    <Color x:Key="SettingsHairlineHighlightColor">#1AFFFFFF</Color>
+    <Color x:Key="SettingsHoverTintColor">#0AF8FAFC</Color>
+    <Color x:Key="SettingsStageGlowBlueColor">#422563EB</Color>
+    <Color x:Key="SettingsStageGlowGreenColor">#2E22C55E</Color>
     <Color x:Key="SettingsPrimaryButtonColor">#FF2563EB</Color>
-    <Color x:Key="SettingsPrimaryButtonHoverColor">#FF1D4ED8</Color>
     <Color x:Key="SettingsPrimaryButtonTextColor">#FFFFFFFF</Color>
     <Color x:Key="SettingsDangerSurfaceColor">#FF3B151B</Color>
     <Color x:Key="SettingsDangerBorderColor">#FF991B1B</Color>
@@ -54,19 +73,63 @@
     <Color x:Key="ScrollBarThumbActiveColor">#D9CBD5E1</Color>
     <sys:Double x:Key="ScrollBarSlimSize">6</sys:Double>
 
+    <!-- Nested Radii & Spacing Tokens (4px grid) -->
+    <CornerRadius x:Key="CornerRadiusCard">12</CornerRadius>
+    <CornerRadius x:Key="CornerRadiusControl">8</CornerRadius>
+    <CornerRadius x:Key="CornerRadiusSegment">6</CornerRadius>
+    <CornerRadius x:Key="CornerRadiusKeycap">4</CornerRadius>
+
     <Thickness x:Key="IslandBorderThickness">1</Thickness>
-    <!-- Collapsed & active pill insets account for 12 DIP concave top ears so inner walls have symmetric clearance -->
+    <sys:Double x:Key="BorderClassicStrokeThickness">1</sys:Double>
+    <sys:Double x:Key="BorderThinMonoStrokeThickness">1</sys:Double>
+    <sys:Double x:Key="BorderAuroraGlowStrokeThickness">1.5</sys:Double>
+    <sys:Double x:Key="AuroraAmbientGlowBlurRadius">10</sys:Double>
+    <sys:Double x:Key="AuroraAmbientGlowStrokeThickness">3.5</sys:Double>
+    <sys:Double x:Key="AuroraAmbientGlowOpacity">0.72</sys:Double>
+    <sys:Double x:Key="WaveformAuroraGlowBlurRadius">5</sys:Double>
+    <sys:Double x:Key="WaveformAuroraGlowOpacity">0.55</sys:Double>
+    <sys:Double x:Key="SeekBarAuroraGlowBlurRadius">6</sys:Double>
+    <sys:Double x:Key="SeekBarAuroraGlowOpacity">0.55</sys:Double>
     <Thickness x:Key="IslandCollapsedOverlayPadding">24,0,24,7</Thickness>
     <Thickness x:Key="IslandActivePillPadding">28,4,28,4</Thickness>
-    <!-- Expanded island outer inset (includes 16 DIP concave top-ear offset: 20 DIP left, 18 DIP right, 18 DIP top/bottom inside visible walls) -->
     <Thickness x:Key="IslandExpandedPadding">36,18,34,18</Thickness>
+
+    <!-- Typography -->
+    <FontFamily x:Key="ShimaFontFamily">Segoe UI Variable Display, Segoe UI Variable Text, Segoe UI</FontFamily>
+    <FontFamily x:Key="ShimaMonoFontFamily">Cascadia Mono, Consolas</FontFamily>
 
     <!-- Island Surface Brushes -->
     <SolidColorBrush x:Key="SurfaceCollapsed" Color="{DynamicResource SurfaceCollapsedColor}" />
     <SolidColorBrush x:Key="SurfaceExpanded" Color="{DynamicResource SurfaceExpandedColor}" />
     <SolidColorBrush x:Key="SurfaceElevated" Color="{DynamicResource SurfaceElevatedColor}" />
     <SolidColorBrush x:Key="SurfaceGlassmorphism" Color="{DynamicResource SurfaceGlassmorphismColor}" />
-    <SolidColorBrush x:Key="BorderGlassmorphism" Color="{DynamicResource BorderGlassmorphismColor}" />
+    <LinearGradientBrush x:Key="BorderGlassmorphism" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="{DynamicResource BorderGlassmorphismTopColor}" Offset="0.0" />
+        <GradientStop Color="{DynamicResource BorderGlassmorphismColor}" Offset="0.45" />
+        <GradientStop Color="{DynamicResource BorderGlassmorphismBottomColor}" Offset="1.0" />
+    </LinearGradientBrush>
+    <SolidColorBrush x:Key="BorderThinMono" Color="{DynamicResource BorderThinMonoColor}" />
+    <LinearGradientBrush x:Key="BorderAuroraGlow" StartPoint="0,0" EndPoint="1,1">
+        <GradientStop Color="{DynamicResource AuroraGlowTealColor}" Offset="0.0" />
+        <GradientStop Color="{DynamicResource AuroraGlowCyanColor}" Offset="0.25" />
+        <GradientStop Color="{DynamicResource AuroraGlowBlueColor}" Offset="0.50" />
+        <GradientStop Color="{DynamicResource AuroraGlowMagentaColor}" Offset="0.75" />
+        <GradientStop Color="{DynamicResource AuroraGlowAmberColor}" Offset="1.0" />
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="WaveformAuroraBrush" StartPoint="0,0" EndPoint="1,1">
+        <GradientStop Color="{DynamicResource AuroraGlowTealColor}" Offset="0.0" />
+        <GradientStop Color="{DynamicResource AuroraGlowCyanColor}" Offset="0.25" />
+        <GradientStop Color="{DynamicResource AuroraGlowBlueColor}" Offset="0.50" />
+        <GradientStop Color="{DynamicResource AuroraGlowMagentaColor}" Offset="0.75" />
+        <GradientStop Color="{DynamicResource AuroraGlowAmberColor}" Offset="1.0" />
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="SeekBarAuroraBrush" StartPoint="0,0.5" EndPoint="1,0.5">
+        <GradientStop Color="{DynamicResource AuroraGlowTealColor}" Offset="0.0" />
+        <GradientStop Color="{DynamicResource AuroraGlowCyanColor}" Offset="0.25" />
+        <GradientStop Color="{DynamicResource AuroraGlowBlueColor}" Offset="0.50" />
+        <GradientStop Color="{DynamicResource AuroraGlowMagentaColor}" Offset="0.75" />
+        <GradientStop Color="{DynamicResource AuroraGlowAmberColor}" Offset="1.0" />
+    </LinearGradientBrush>
     <SolidColorBrush x:Key="SurfacePillButton" Color="{DynamicResource SurfacePillButtonColor}" />
     <SolidColorBrush x:Key="SurfacePillButtonHover" Color="{DynamicResource SurfacePillButtonHoverColor}" />
     <SolidColorBrush x:Key="AccentBrush" Color="{DynamicResource AccentColor}" />
@@ -76,6 +139,7 @@
     <SolidColorBrush x:Key="TextMuted" Color="{DynamicResource TextMutedColor}" />
     <SolidColorBrush x:Key="DotInactiveBrush" Color="{DynamicResource DotInactiveColor}" />
     <SolidColorBrush x:Key="FocusRingBrush" Color="{DynamicResource FocusRingColor}" />
+    <SolidColorBrush x:Key="HitTestTransparentBrush" Color="{DynamicResource HitTestTransparentColor}" />
 
     <!-- Settings & Dialog Brushes -->
     <SolidColorBrush x:Key="SurfaceSettingsWindow" Color="{DynamicResource SurfaceSettingsWindowColor}" />
@@ -84,12 +148,35 @@
     <SolidColorBrush x:Key="SurfaceSettingsInput" Color="{DynamicResource SurfaceSettingsInputColor}" />
     <SolidColorBrush x:Key="SettingsBorderSubtle" Color="{DynamicResource SettingsBorderSubtleColor}" />
     <SolidColorBrush x:Key="SettingsNavSelected" Color="{DynamicResource SettingsNavSelectedColor}" />
+    <SolidColorBrush x:Key="SettingsTextPrimary" Color="{DynamicResource SettingsTextPrimaryColor}" />
+    <SolidColorBrush x:Key="SettingsTextMuted" Color="{DynamicResource SettingsTextMutedColor}" />
+    <SolidColorBrush x:Key="SettingsHairlineDivider" Color="{DynamicResource SettingsHairlineDividerColor}" />
+    <SolidColorBrush x:Key="SettingsHairlineHighlight" Color="{DynamicResource SettingsHairlineHighlightColor}" />
+    <SolidColorBrush x:Key="SettingsHoverTint" Color="{DynamicResource SettingsHoverTintColor}" />
     <SolidColorBrush x:Key="SettingsPrimaryButton" Color="{DynamicResource SettingsPrimaryButtonColor}" />
-    <SolidColorBrush x:Key="SettingsPrimaryButtonHover" Color="{DynamicResource SettingsPrimaryButtonHoverColor}" />
     <SolidColorBrush x:Key="SettingsPrimaryButtonText" Color="{DynamicResource SettingsPrimaryButtonTextColor}" />
     <SolidColorBrush x:Key="SettingsDangerSurface" Color="{DynamicResource SettingsDangerSurfaceColor}" />
     <SolidColorBrush x:Key="SettingsDangerBorder" Color="{DynamicResource SettingsDangerBorderColor}" />
     <SolidColorBrush x:Key="SettingsDangerText" Color="{DynamicResource SettingsDangerTextColor}" />
+
+    <!-- Glassmorphism Stage Backdrop Gradient Brush -->
+    <LinearGradientBrush x:Key="SettingsGlassStageBackdropBrush" StartPoint="0,0" EndPoint="1,1">
+        <GradientStop Color="{DynamicResource SettingsStageGlowBlueColor}" Offset="0.0" />
+        <GradientStop Color="{DynamicResource SurfaceSettingsWindowColor}" Offset="0.52" />
+        <GradientStop Color="{DynamicResource SettingsStageGlowGreenColor}" Offset="1.0" />
+    </LinearGradientBrush>
+
+    <LinearGradientBrush x:Key="ShowcaseAlbumArtPrimaryBrush" StartPoint="0,0" EndPoint="1,1">
+        <GradientStop Color="{DynamicResource AuroraGlowTealColor}" Offset="0.0" />
+        <GradientStop Color="{DynamicResource AuroraGlowBlueColor}" Offset="0.55" />
+        <GradientStop Color="{DynamicResource AuroraGlowMagentaColor}" Offset="1.0" />
+    </LinearGradientBrush>
+
+    <LinearGradientBrush x:Key="ShowcaseAlbumArtSecondaryBrush" StartPoint="0,0" EndPoint="1,1">
+        <GradientStop Color="{DynamicResource AuroraGlowAmberColor}" Offset="0.0" />
+        <GradientStop Color="{DynamicResource AuroraGlowMagentaColor}" Offset="0.55" />
+        <GradientStop Color="{DynamicResource AuroraGlowBlueColor}" Offset="1.0" />
+    </LinearGradientBrush>
 
     <!-- Color Picker & Semantic Brushes -->
     <SolidColorBrush x:Key="PickerReticleOuterBrush" Color="{DynamicResource PickerReticleOuterColor}" />
@@ -109,9 +196,35 @@
     <SolidColorBrush x:Key="ScrollBarThumbHoverBrush" Color="{DynamicResource ScrollBarThumbHoverColor}" />
     <SolidColorBrush x:Key="ScrollBarThumbActiveBrush" Color="{DynamicResource ScrollBarThumbActiveColor}" />
 
-    <FontFamily x:Key="ShimaFontFamily">Segoe UI Variable Display, Segoe UI Variable Text, Segoe UI</FontFamily>
+    <!-- =========================================================================
+         1.5px Stroke Vector Icon Geometries (24x24 Lucide viewBox)
+         ========================================================================= -->
+    <StreamGeometry x:Key="IconSliders">M4,21 L4,14 M4,10 L4,3 M12,21 L12,12 M12,8 L12,3 M20,21 L20,16 M20,12 L20,3 M2,14 L6,14 M10,8 L14,8 M18,16 L22,16</StreamGeometry>
+    <StreamGeometry x:Key="IconPalette">M12,2 C6.5,2 2,6.5 2,12 C2,17.5 6.5,22 12,22 C12.93,22 13.5,21.32 13.5,20.5 C13.5,20.11 13.35,19.76 13.11,19.49 C12.88,19.23 12.73,18.88 12.73,18.5 C12.73,17.67 13.4,17 14.23,17 L16,17 C19.31,17 22,14.31 22,11 C22,6.04 17.51,2 12,2 Z M7.5,11.5 A1,1 0 1,1 7.5,11.51 M9.5,7.5 A1,1 0 1,1 9.5,7.51 M14.5,7.5 A1,1 0 1,1 14.5,7.51 M17.5,11.5 A1,1 0 1,1 17.5,11.51</StreamGeometry>
+    <StreamGeometry x:Key="IconGrid">M3,4 C3,3.45 3.45,3 4,3 L9,3 C9.55,3 10,3.45 10,4 L10,9 C10,9.55 9.55,10 9,10 L4,10 C3.45,10 3,9.55 3,9 Z M14,4 C14,3.45 14.45,3 15,3 L20,3 C20.55,3 21,3.45 21,4 L21,9 C21,9.55 20.55,10 20,10 L15,10 C14.45,10 14,9.55 14,9 Z M14,15 C14,14.45 14.45,14 15,14 L20,14 C20.55,14 21,14.45 21,15 L21,20 C21,20.55 20.55,21 20,21 L15,21 C14.45,21 14,20.55 14,20 Z M3,15 C3,14.45 3.45,14 4,14 L9,14 C9.55,14 10,14.45 10,15 L10,20 C10,20.55 9.55,21 9,21 L4,21 C3.45,21 3,20.55 3,20 Z</StreamGeometry>
+    <StreamGeometry x:Key="IconBell">M6,8 A6,6 0 0,1 18,8 C18,15 21,17 21,17 L3,17 C3,17 6,15 6,8 Z M10.3,21 A1.94,1.94 0 0,0 13.7,21</StreamGeometry>
+    <StreamGeometry x:Key="IconClipboard">M9,2 L15,2 C15.55,2 16,2.45 16,3 L16,5 C16,5.55 15.55,6 15,6 L9,6 C8.45,6 8,5.55 8,5 L8,3 C8,2.45 8.45,2 9,2 Z M16,4 L18,4 C19.1,4 20,4.9 20,6 L20,20 C20,21.1 19.1,22 18,22 L6,22 C4.9,22 4,21.1 4,20 L4,6 C4,4.9 4.9,4 6,4 L8,4</StreamGeometry>
+    <StreamGeometry x:Key="IconTimer">M12,5 A8,8 0 1,0 12,21 A8,8 0 1,0 12,5 Z M12,9 L12,13 L14,15 M9,2 L15,2</StreamGeometry>
+    <StreamGeometry x:Key="IconClock">M12,2 A10,10 0 1,0 12,22 A10,10 0 1,0 12,2 Z M12,6 L12,12 L16,14</StreamGeometry>
+    <StreamGeometry x:Key="IconCode">M16,18 L22,12 L16,6 M8,6 L2,12 L8,18</StreamGeometry>
+    <StreamGeometry x:Key="IconDownload">M21,15 L21,19 C21,20.1 20.1,21 19,21 L5,21 C3.9,21 3,20.1 3,19 L3,15 M7,10 L12,15 L17,10 M12,15 L12,3</StreamGeometry>
+    <StreamGeometry x:Key="IconShield">M12,22 C12,22 20,18 20,12 L20,5 L12,2 L4,5 L4,12 C4,18 12,22 12,22 Z</StreamGeometry>
+    <StreamGeometry x:Key="IconMusic">M9,18 L9,5 L21,3 L21,16 M6,15 A3,3 0 1,0 6,21 A3,3 0 1,0 6,15 Z M18,13 A3,3 0 1,0 18,19 A3,3 0 1,0 18,13 Z</StreamGeometry>
+    <StreamGeometry x:Key="IconVolume">M11,5 L6,9 L2,9 L2,15 L6,15 L11,19 Z M15.54,8.46 A5,5 0 0,1 15.54,15.54</StreamGeometry>
+    <StreamGeometry x:Key="IconNotes">M14,2 L6,2 C4.9,2 4,2.9 4,4 L4,20 C4,21.1 4.9,22 6,22 L18,22 C19.1,22 20,21.1 20,20 L20,8 Z M14,2 L14,8 L20,8 M8,13 L16,13 M8,17 L13,17</StreamGeometry>
+    <StreamGeometry x:Key="IconReset">M3,12 A9,9 0 1,0 12,3 C9.5,3 7.2,4 5.5,5.6 L3,8 M3,3 L3,8 L8,8</StreamGeometry>
+    <StreamGeometry x:Key="IconEdgeTop">M6,3 L18,3 C19.66,3 21,4.34 21,6 L21,18 C21,19.66 19.66,21 18,21 L6,21 C4.34,21 3,19.66 3,18 L3,6 C3,4.34 4.34,3 6,3 Z M8,7 L16,7</StreamGeometry>
+    <StreamGeometry x:Key="IconEdgeBottom">M6,3 L18,3 C19.66,3 21,4.34 21,6 L21,18 C21,19.66 19.66,21 18,21 L6,21 C4.34,21 3,19.66 3,18 L3,6 C3,4.34 4.34,3 6,3 Z M8,17 L16,17</StreamGeometry>
+    <StreamGeometry x:Key="IconEdgeLeft">M6,3 L18,3 C19.66,3 21,4.34 21,6 L21,18 C21,19.66 19.66,21 18,21 L6,21 C4.34,21 3,19.66 3,18 L3,6 C3,4.34 4.34,3 6,3 Z M7,8 L7,16</StreamGeometry>
+    <StreamGeometry x:Key="IconEdgeRight">M6,3 L18,3 C19.66,3 21,4.34 21,6 L21,18 C21,19.66 19.66,21 18,21 L6,21 C4.34,21 3,19.66 3,18 L3,6 C3,4.34 4.34,3 6,3 Z M17,8 L17,16</StreamGeometry>
+    <StreamGeometry x:Key="IconEyeOff">M17.94,17.94 A10.07,10.07 0 0,1 12,20 C5,20 1,12 1,12 A18.45,18.45 0 0,1 6.06,6.06 M9.9,4.24 A9.12,9.12 0 0,1 12,4 C19,4 23,12 23,12 A18.5,18.5 0 0,1 20.84,15.16 M14.12,14.12 A3,3 0 1,1 9.88,9.88 M1,1 L23,23</StreamGeometry>
+    <StreamGeometry x:Key="IconPower">M18.36,6.64 A9,9 0 1,1 5.64,6.64 M12,2 L12,12</StreamGeometry>
+    <StreamGeometry x:Key="IconInfo">M12,2 A10,10 0 1,0 12,22 A10,10 0 1,0 12,2 Z M12,16 L12,12 M12,8 L12.01,8</StreamGeometry>
+    <StreamGeometry x:Key="IconSparkles">M12,3 L13.9,8.1 L19,10 L13.9,11.9 L12,17 L10.1,11.9 L5,10 L10.1,8.1 Z M19,3 L19.7,5.3 L22,6 L19.7,6.7 L19,9 L18.3,6.7 L16,6 L18.3,5.3 Z</StreamGeometry>
 
-    <!-- Global Minimalist Pill ScrollBar Templates & Implicit Style -->
+    <!-- =========================================================================
+         Global Minimalist Pill ScrollBar Templates & Implicit Style
+         ========================================================================= -->
     <Style x:Key="ShimaScrollBarPageButtonStyle" TargetType="{x:Type RepeatButton}">
         <Setter Property="SnapsToDevicePixels" Value="True" />
         <Setter Property="OverridesDefaultStyle" Value="True" />
@@ -209,5 +322,675 @@
                 <Setter Property="Template" Value="{StaticResource ShimaHorizontalScrollBarTemplate}" />
             </Trigger>
         </Style.Triggers>
+    </Style>
+
+    <!-- =========================================================================
+         Reusable Settings Card, Row, Switch, Segmented, Input, Combo & Button Styles
+         ========================================================================= -->
+
+    <!-- 20px Padded, 12px Radius Settings Card -->
+    <Style x:Key="ShimaSettingsCardStyle" TargetType="{x:Type Border}">
+        <Setter Property="Background" Value="{DynamicResource SurfaceSettingsCard}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource SettingsBorderSubtle}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="{DynamicResource CornerRadiusCard}" />
+        <Setter Property="Padding" Value="20" />
+        <Setter Property="Margin" Value="0,0,0,20" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+    </Style>
+
+    <!-- 1px Hairline Setting Row Divider -->
+    <Style x:Key="ShimaSettingRowBorderStyle" TargetType="{x:Type Border}">
+        <Setter Property="BorderBrush" Value="{DynamicResource SettingsHairlineDivider}" />
+        <Setter Property="BorderThickness" Value="0,1,0,0" />
+        <Setter Property="Padding" Value="0,12" />
+        <Setter Property="MinHeight" Value="52" />
+    </Style>
+
+    <!-- Dark Capsule Toggle Switch (160ms CubicEase slide, 0ms snap under Reduced Motion) -->
+    <Style x:Key="ShimaToggleSwitchStyle" TargetType="{x:Type CheckBox}">
+        <Setter Property="Foreground" Value="{DynamicResource SettingsTextPrimary}" />
+        <Setter Property="FontFamily" Value="{DynamicResource ShimaFontFamily}" />
+        <Setter Property="FontSize" Value="14" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+        <Setter Property="theming:ShimaUiProps.AnimateToggleSwitch" Value="True" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type CheckBox}">
+                    <Grid Background="Transparent">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <ContentPresenter x:Name="LabelPresenter"
+                                          Grid.Column="0"
+                                          VerticalAlignment="Center"
+                                          Margin="0,0,16,0"
+                                          RecognizesAccessKey="True" />
+
+                        <Border x:Name="SwitchTrack"
+                                Grid.Column="1"
+                                Width="40"
+                                Height="22"
+                                CornerRadius="11"
+                                VerticalAlignment="Center"
+                                Background="{DynamicResource SurfaceSettingsInput}"
+                                BorderBrush="{DynamicResource SettingsBorderSubtle}"
+                                BorderThickness="1">
+                            <Ellipse x:Name="SwitchKnob"
+                                     Width="16"
+                                     Height="16"
+                                     HorizontalAlignment="Left"
+                                     VerticalAlignment="Center"
+                                     Margin="2,0,0,0"
+                                     Fill="{DynamicResource SettingsTextMuted}">
+                                <Ellipse.RenderTransform>
+                                    <TranslateTransform x:Name="KnobTranslate" X="0" />
+                                </Ellipse.RenderTransform>
+                            </Ellipse>
+                        </Border>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="HasContent" Value="False">
+                            <Setter TargetName="LabelPresenter" Property="Visibility" Value="Collapsed" />
+                            <Setter TargetName="LabelPresenter" Property="Margin" Value="0" />
+                        </Trigger>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="SwitchTrack" Property="Background" Value="{DynamicResource SettingsTextPrimary}" />
+                            <Setter TargetName="SwitchTrack" Property="BorderBrush" Value="{DynamicResource SettingsTextPrimary}" />
+                            <Setter TargetName="SwitchKnob" Property="Fill" Value="{DynamicResource SurfaceCollapsed}" />
+                        </Trigger>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="SwitchTrack" Property="BorderBrush" Value="{DynamicResource SettingsTextMuted}" />
+                        </Trigger>
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions>
+                                <Condition Property="IsChecked" Value="True" />
+                                <Condition Property="IsMouseOver" Value="True" />
+                            </MultiTrigger.Conditions>
+                            <Setter TargetName="SwitchTrack" Property="BorderBrush" Value="{DynamicResource SettingsTextPrimary}" />
+                        </MultiTrigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="SwitchTrack" Property="BorderBrush" Value="{DynamicResource FocusRingBrush}" />
+                            <Setter TargetName="SwitchTrack" Property="BorderThickness" Value="2" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.45" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Segmented Pill Selector Container (8px outer radius, 2px padding -> 6px inner segment radius) -->
+    <Style x:Key="ShimaSegmentedContainerStyle" TargetType="{x:Type Border}">
+        <Setter Property="Background" Value="{DynamicResource SurfaceSettingsInput}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource SettingsBorderSubtle}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="{DynamicResource CornerRadiusControl}" />
+        <Setter Property="Padding" Value="2" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+    </Style>
+
+    <!-- Segmented Pill Radio Option (supports optional 1.5px stroke directional vector icon) -->
+    <Style x:Key="ShimaSegmentedRadioStyle" TargetType="{x:Type RadioButton}">
+        <Setter Property="Height" Value="30" />
+        <Setter Property="Padding" Value="12,0" />
+        <Setter Property="Margin" Value="1,0" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{DynamicResource SettingsTextMuted}" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="FontFamily" Value="{DynamicResource ShimaFontFamily}" />
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="FontWeight" Value="Normal" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type RadioButton}">
+                    <Border x:Name="SegBorder"
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="{DynamicResource CornerRadiusSegment}">
+                        <Grid>
+                            <Border x:Name="TopHighlight"
+                                    Height="1"
+                                    VerticalAlignment="Top"
+                                    Margin="4,0"
+                                    Background="{DynamicResource SettingsHairlineHighlight}"
+                                    Visibility="Collapsed" />
+                            <StackPanel Orientation="Horizontal"
+                                        HorizontalAlignment="Center"
+                                        VerticalAlignment="Center"
+                                        Margin="{TemplateBinding Padding}">
+                                <Viewbox x:Name="SegIconBox"
+                                         Width="14"
+                                         Height="14"
+                                         Margin="0,0,6,0"
+                                         VerticalAlignment="Center"
+                                         Visibility="Visible">
+                                    <Canvas Width="24" Height="24">
+                                        <Path Data="{Binding Path=(theming:ShimaUiProps.IconGeometry), RelativeSource={RelativeSource TemplatedParent}}"
+                                              Stroke="{TemplateBinding Foreground}"
+                                              StrokeThickness="1.5"
+                                              StrokeStartLineCap="Round"
+                                              StrokeEndLineCap="Round"
+                                              StrokeLineJoin="Round" />
+                                    </Canvas>
+                                </Viewbox>
+                                <ContentPresenter VerticalAlignment="Center" RecognizesAccessKey="True" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="theming:ShimaUiProps.IconGeometry" Value="{x:Null}">
+                            <Setter TargetName="SegIconBox" Property="Visibility" Value="Collapsed" />
+                        </Trigger>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter Property="Foreground" Value="{DynamicResource SettingsTextPrimary}" />
+                        </Trigger>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="SegBorder" Property="Background" Value="{DynamicResource SettingsNavSelected}" />
+                            <Setter TargetName="SegBorder" Property="BorderBrush" Value="{DynamicResource SettingsBorderSubtle}" />
+                            <Setter TargetName="TopHighlight" Property="Visibility" Value="Visible" />
+                            <Setter Property="Foreground" Value="{DynamicResource SettingsTextPrimary}" />
+                            <Setter Property="FontWeight" Value="Medium" />
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="SegBorder" Property="BorderBrush" Value="{DynamicResource FocusRingBrush}" />
+                            <Setter TargetName="SegBorder" Property="BorderThickness" Value="2" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.45" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Secondary / Primary / Danger Pill-Rounded Buttons (8px radius, 34px height) -->
+    <ControlTemplate x:Key="ShimaButtonBaseTemplate" TargetType="{x:Type Button}">
+        <Border x:Name="BtnBorder"
+                Background="{TemplateBinding Background}"
+                BorderBrush="{TemplateBinding BorderBrush}"
+                BorderThickness="{TemplateBinding BorderThickness}"
+                CornerRadius="{DynamicResource CornerRadiusControl}"
+                Padding="{TemplateBinding Padding}">
+            <ContentPresenter HorizontalAlignment="Center"
+                              VerticalAlignment="Center"
+                              RecognizesAccessKey="True" />
+        </Border>
+        <ControlTemplate.Triggers>
+            <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="BtnBorder" Property="Opacity" Value="0.88" />
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Opacity" Value="0.42" />
+            </Trigger>
+        </ControlTemplate.Triggers>
+    </ControlTemplate>
+
+    <Style x:Key="ShimaButtonBaseStyle" TargetType="{x:Type Button}">
+        <Setter Property="Height" Value="34" />
+        <Setter Property="Padding" Value="12,0" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="FontFamily" Value="{DynamicResource ShimaFontFamily}" />
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="FontWeight" Value="Medium" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+        <Setter Property="Template" Value="{StaticResource ShimaButtonBaseTemplate}" />
+        <Style.Triggers>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter Property="BorderBrush" Value="{DynamicResource FocusRingBrush}" />
+                <Setter Property="BorderThickness" Value="2" />
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
+    <Style x:Key="ShimaActionButtonStyle" BasedOn="{StaticResource ShimaButtonBaseStyle}" TargetType="{x:Type Button}">
+        <Setter Property="Background" Value="{DynamicResource SurfacePillButton}" />
+        <Setter Property="Foreground" Value="{DynamicResource SettingsTextPrimary}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource SettingsBorderSubtle}" />
+        <Style.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+                <Setter Property="Background" Value="{DynamicResource SurfacePillButtonHover}" />
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
+    <Style x:Key="ShimaPrimaryButtonStyle" BasedOn="{StaticResource ShimaButtonBaseStyle}" TargetType="{x:Type Button}">
+        <Setter Property="Background" Value="{DynamicResource SettingsTextPrimary}" />
+        <Setter Property="Foreground" Value="{DynamicResource SurfaceCollapsed}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource SettingsTextPrimary}" />
+        <Style.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+                <Setter Property="Opacity" Value="0.90" />
+            </Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter Property="BorderBrush" Value="{DynamicResource SettingsPrimaryButton}" />
+                <Setter Property="BorderThickness" Value="2" />
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
+    <Style x:Key="ShimaDangerButtonStyle" BasedOn="{StaticResource ShimaButtonBaseStyle}" TargetType="{x:Type Button}">
+        <Setter Property="Background" Value="{DynamicResource SettingsDangerSurface}" />
+        <Setter Property="Foreground" Value="{DynamicResource SettingsDangerText}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource SettingsDangerBorder}" />
+        <Style.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+                <Setter Property="BorderBrush" Value="{DynamicResource SettingsDangerText}" />
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
+    <!-- Rounded 8px Dark TextBox & PasswordBox Styles -->
+    <Style x:Key="ShimaInputBoxStyle" TargetType="{x:Type TextBox}">
+        <Setter Property="Background" Value="{DynamicResource SurfaceSettingsInput}" />
+        <Setter Property="Foreground" Value="{DynamicResource SettingsTextPrimary}" />
+        <Setter Property="CaretBrush" Value="{DynamicResource SettingsTextPrimary}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource SettingsBorderSubtle}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Padding" Value="10,6" />
+        <Setter Property="FontFamily" Value="{DynamicResource ShimaFontFamily}" />
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type TextBox}">
+                    <Border x:Name="InputBorder"
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="{DynamicResource CornerRadiusControl}">
+                        <ScrollViewer x:Name="PART_ContentHost"
+                                      Focusable="False"
+                                      Background="Transparent"
+                                      HorizontalScrollBarVisibility="{TemplateBinding HorizontalScrollBarVisibility}"
+                                      VerticalScrollBarVisibility="{TemplateBinding VerticalScrollBarVisibility}" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="InputBorder" Property="BorderBrush" Value="{DynamicResource SettingsTextMuted}" />
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="InputBorder" Property="BorderBrush" Value="{DynamicResource FocusRingBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.45" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="ShimaPasswordBoxStyle" TargetType="{x:Type PasswordBox}">
+        <Setter Property="Background" Value="{DynamicResource SurfaceSettingsInput}" />
+        <Setter Property="Foreground" Value="{DynamicResource SettingsTextPrimary}" />
+        <Setter Property="CaretBrush" Value="{DynamicResource SettingsTextPrimary}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource SettingsBorderSubtle}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Padding" Value="10,6" />
+        <Setter Property="Height" Value="34" />
+        <Setter Property="FontFamily" Value="{DynamicResource ShimaFontFamily}" />
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type PasswordBox}">
+                    <Border x:Name="InputBorder"
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="{DynamicResource CornerRadiusControl}">
+                        <ScrollViewer x:Name="PART_ContentHost"
+                                      Focusable="False"
+                                      VerticalAlignment="Center"
+                                      Background="Transparent" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="InputBorder" Property="BorderBrush" Value="{DynamicResource SettingsTextMuted}" />
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="InputBorder" Property="BorderBrush" Value="{DynamicResource FocusRingBrush}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Custom Dark ComboBox & ComboBoxItem Styles (Zero Win32 Light Chrome) -->
+    <Style x:Key="ShimaComboBoxItemStyle" TargetType="{x:Type ComboBoxItem}">
+        <Setter Property="Foreground" Value="{DynamicResource SettingsTextPrimary}" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Padding" Value="10,7" />
+        <Setter Property="FontFamily" Value="{DynamicResource ShimaFontFamily}" />
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type ComboBoxItem}">
+                    <Border x:Name="ItemBd"
+                            Background="{TemplateBinding Background}"
+                            CornerRadius="{DynamicResource CornerRadiusSegment}"
+                            Padding="{TemplateBinding Padding}">
+                        <ContentPresenter VerticalAlignment="Center" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsHighlighted" Value="True">
+                            <Setter TargetName="ItemBd" Property="Background" Value="{DynamicResource SettingsHoverTint}" />
+                        </Trigger>
+                        <Trigger Property="IsSelected" Value="True">
+                            <Setter TargetName="ItemBd" Property="Background" Value="{DynamicResource SettingsNavSelected}" />
+                            <Setter Property="FontWeight" Value="Medium" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="ShimaComboBoxStyle" TargetType="{x:Type ComboBox}">
+        <Setter Property="Height" Value="34" />
+        <Setter Property="MinWidth" Value="184" />
+        <Setter Property="Background" Value="{DynamicResource SurfaceSettingsInput}" />
+        <Setter Property="Foreground" Value="{DynamicResource SettingsTextPrimary}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource SettingsBorderSubtle}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="FontFamily" Value="{DynamicResource ShimaFontFamily}" />
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+        <Setter Property="ItemContainerStyle" Value="{StaticResource ShimaComboBoxItemStyle}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type ComboBox}">
+                    <Grid>
+                        <ToggleButton x:Name="ToggleButton"
+                                      Focusable="False"
+                                      ClickMode="Press"
+                                      IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
+                            <ToggleButton.Template>
+                                <ControlTemplate TargetType="{x:Type ToggleButton}">
+                                    <Border x:Name="ComboBorder"
+                                            Background="{DynamicResource SurfaceSettingsInput}"
+                                            BorderBrush="{DynamicResource SettingsBorderSubtle}"
+                                            BorderThickness="1"
+                                            CornerRadius="{DynamicResource CornerRadiusControl}">
+                                        <Path HorizontalAlignment="Right"
+                                              VerticalAlignment="Center"
+                                              Margin="0,0,12,0"
+                                              Width="10"
+                                              Height="6"
+                                              Stretch="Uniform"
+                                              Data="M 1,1 L 5,5 L 9,1"
+                                              Stroke="{DynamicResource SettingsTextMuted}"
+                                              StrokeThickness="1.5"
+                                              StrokeStartLineCap="Round"
+                                              StrokeEndLineCap="Round"
+                                              StrokeLineJoin="Round" />
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="ComboBorder" Property="BorderBrush" Value="{DynamicResource SettingsTextMuted}" />
+                                        </Trigger>
+                                        <Trigger Property="IsChecked" Value="True">
+                                            <Setter TargetName="ComboBorder" Property="BorderBrush" Value="{DynamicResource FocusRingBrush}" />
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </ToggleButton.Template>
+                        </ToggleButton>
+
+                        <ContentPresenter x:Name="ContentSite"
+                                          IsHitTestVisible="False"
+                                          Content="{TemplateBinding SelectionBoxItem}"
+                                          ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                                          ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}"
+                                          Margin="12,0,32,0"
+                                          VerticalAlignment="Center"
+                                          HorizontalAlignment="Left" />
+
+                        <Popup x:Name="PART_Popup"
+                               AllowsTransparency="True"
+                               Placement="Bottom"
+                               IsOpen="{TemplateBinding IsDropDownOpen}"
+                               Focusable="False"
+                               PopupAnimation="Fade">
+                            <Border x:Name="DropDownBorder"
+                                    Margin="0,4,0,0"
+                                    MinWidth="{TemplateBinding ActualWidth}"
+                                    MaxHeight="{TemplateBinding MaxDropDownHeight}"
+                                    Background="{DynamicResource SurfaceSettingsCard}"
+                                    BorderBrush="{DynamicResource SettingsBorderSubtle}"
+                                    BorderThickness="1"
+                                    CornerRadius="{DynamicResource CornerRadiusControl}"
+                                    Padding="4">
+                                <ScrollViewer SnapsToDevicePixels="True">
+                                    <StackPanel IsItemsHost="True"
+                                                KeyboardNavigation.DirectionalNavigation="Contained" />
+                                </ScrollViewer>
+                            </Border>
+                        </Popup>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.45" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Sleek Dark Slider Style -->
+    <Style x:Key="ShimaSliderStyle" TargetType="{x:Type Slider}">
+        <Setter Property="Minimum" Value="0" />
+        <Setter Property="Maximum" Value="100" />
+        <Setter Property="IsMoveToPointEnabled" Value="True" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type Slider}">
+                    <Grid MinHeight="22" VerticalAlignment="Center" Background="Transparent">
+                        <Border Height="4"
+                                CornerRadius="2"
+                                VerticalAlignment="Center"
+                                Background="{DynamicResource AgentStatusTrackBrush}" />
+                        <Track x:Name="PART_Track">
+                            <Track.DecreaseRepeatButton>
+                                <RepeatButton Command="Slider.DecreaseLarge">
+                                    <RepeatButton.Template>
+                                        <ControlTemplate TargetType="{x:Type RepeatButton}">
+                                            <Border Height="4"
+                                                    CornerRadius="2"
+                                                    Background="{DynamicResource SettingsTextPrimary}" />
+                                        </ControlTemplate>
+                                    </RepeatButton.Template>
+                                </RepeatButton>
+                            </Track.DecreaseRepeatButton>
+                            <Track.IncreaseRepeatButton>
+                                <RepeatButton Command="Slider.IncreaseLarge"
+                                              Style="{StaticResource ShimaScrollBarPageButtonStyle}" />
+                            </Track.IncreaseRepeatButton>
+                            <Track.Thumb>
+                                <Thumb Width="14" Height="14" Cursor="Hand">
+                                    <Thumb.Template>
+                                        <ControlTemplate TargetType="{x:Type Thumb}">
+                                            <Ellipse x:Name="ThumbCircle"
+                                                     Fill="{DynamicResource SettingsTextPrimary}"
+                                                     Stroke="{DynamicResource SurfaceSettingsWindow}"
+                                                     StrokeThickness="2" />
+                                        </ControlTemplate>
+                                    </Thumb.Template>
+                                </Thumb>
+                            </Track.Thumb>
+                        </Track>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.42" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style TargetType="{x:Type Slider}" BasedOn="{StaticResource ShimaSliderStyle}" />
+
+    <!-- Monochrome 4px-Radius Keycap Badge Styles -->
+    <Style x:Key="ShimaKeycapBorderStyle" TargetType="{x:Type Border}">
+        <Setter Property="Height" Value="26" />
+        <Setter Property="MinWidth" Value="28" />
+        <Setter Property="Padding" Value="8,0" />
+        <Setter Property="Margin" Value="0,0,4,0" />
+        <Setter Property="CornerRadius" Value="{DynamicResource CornerRadiusKeycap}" />
+        <Setter Property="Background" Value="{DynamicResource SurfaceSettingsInput}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource SettingsBorderSubtle}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+    </Style>
+
+    <Style x:Key="ShimaKeycapTextStyle" TargetType="{x:Type TextBlock}">
+        <Setter Property="FontFamily" Value="{DynamicResource ShimaMonoFontFamily}" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Foreground" Value="{DynamicResource SettingsTextPrimary}" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="HorizontalAlignment" Value="Center" />
+    </Style>
+
+    <!-- =========================================================================
+         Dark Capsule ContextMenu, MenuItem & Separator Styles
+         ========================================================================= -->
+    <Style x:Key="ShimaContextMenuStyle" TargetType="{x:Type ContextMenu}">
+        <Setter Property="OverridesDefaultStyle" Value="True" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="HasDropShadow" Value="False" />
+        <Setter Property="Foreground" Value="{DynamicResource SettingsTextPrimary}" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type ContextMenu}">
+                    <Border x:Name="MenuRootBorder"
+                            Background="{DynamicResource SurfaceSettingsCard}"
+                            BorderBrush="{DynamicResource SettingsBorderSubtle}"
+                            BorderThickness="1"
+                            CornerRadius="10"
+                            Padding="4"
+                            RenderTransformOrigin="0.5,0"
+                            SnapsToDevicePixels="True">
+                        <Border.RenderTransform>
+                            <ScaleTransform x:Name="MenuOpenScaleTransform" ScaleX="1" ScaleY="1" />
+                        </Border.RenderTransform>
+                        <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle"
+                                        SnapsToDevicePixels="True" />
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="ShimaContextMenuItemStyle" TargetType="{x:Type MenuItem}">
+        <Setter Property="OverridesDefaultStyle" Value="True" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{DynamicResource SettingsTextPrimary}" />
+        <Setter Property="FontFamily" Value="{DynamicResource ShimaFontFamily}" />
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="FontWeight" Value="Normal" />
+        <Setter Property="Padding" Value="10,7" />
+        <Setter Property="MinWidth" Value="172" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type MenuItem}">
+                    <Border x:Name="RowBorder"
+                            Background="{TemplateBinding Background}"
+                            CornerRadius="{DynamicResource CornerRadiusSegment}"
+                            Padding="{TemplateBinding Padding}"
+                            SnapsToDevicePixels="True">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Viewbox x:Name="ItemIconBox"
+                                     Grid.Column="0"
+                                     Width="15"
+                                     Height="15"
+                                     Margin="0,0,10,0"
+                                     VerticalAlignment="Center">
+                                <Canvas Width="24" Height="24">
+                                    <Path Data="{Binding Path=(theming:ShimaUiProps.IconGeometry), RelativeSource={RelativeSource TemplatedParent}}"
+                                          Stroke="{TemplateBinding Foreground}"
+                                          StrokeThickness="1.5"
+                                          StrokeStartLineCap="Round"
+                                          StrokeEndLineCap="Round"
+                                          StrokeLineJoin="Round" />
+                                </Canvas>
+                            </Viewbox>
+                            <ContentPresenter Grid.Column="1"
+                                              ContentSource="Header"
+                                              VerticalAlignment="Center"
+                                              RecognizesAccessKey="True" />
+                        </Grid>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="theming:ShimaUiProps.IconGeometry" Value="{x:Null}">
+                            <Setter TargetName="ItemIconBox" Property="Visibility" Value="Collapsed" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.45" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+        <Style.Triggers>
+            <Trigger Property="IsHighlighted" Value="True">
+                <Setter Property="Background" Value="{DynamicResource SurfacePillButtonHover}" />
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
+    <Style x:Key="ShimaContextMenuDangerItemStyle"
+           BasedOn="{StaticResource ShimaContextMenuItemStyle}"
+           TargetType="{x:Type MenuItem}">
+        <Setter Property="Foreground" Value="{DynamicResource SettingsDangerText}" />
+        <Style.Triggers>
+            <Trigger Property="IsHighlighted" Value="True">
+                <Setter Property="Background" Value="{DynamicResource SettingsDangerSurface}" />
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
+    <Style x:Key="ShimaContextMenuSeparatorStyle" TargetType="{x:Type Separator}">
+        <Setter Property="OverridesDefaultStyle" Value="True" />
+        <Setter Property="Margin" Value="8,4" />
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type Separator}">
+                    <Border Height="1"
+                            Background="{DynamicResource SettingsHairlineDivider}"
+                            SnapsToDevicePixels="True" />
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
     </Style>
 </ResourceDictionary>

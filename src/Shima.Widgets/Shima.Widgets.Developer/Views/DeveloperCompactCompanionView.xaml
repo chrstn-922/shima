@@ -4,7 +4,7 @@
              xmlns:dev="clr-namespace:Shima.Widgets.Developer"
              Focusable="False"
              HorizontalAlignment="Stretch"
-             VerticalAlignment="Center"
+             VerticalAlignment="Stretch"
              AutomationProperties.Name="{Binding BarAccessibleStatus}"
              AutomationProperties.AutomationId="DeveloperCompactCompanionView">
     <UserControl.Resources>
@@ -28,12 +28,42 @@
                                         Height="4"
                                         Background="{TemplateBinding Foreground}"
                                         CornerRadius="2" />
+                                <Border x:Name="WorkingOriginPip"
+                                        Width="4"
+                                        Height="4"
+                                        HorizontalAlignment="Left"
+                                        VerticalAlignment="Center"
+                                        Background="{DynamicResource AgentStatusWorkingBrush}"
+                                        CornerRadius="2"
+                                        Visibility="Collapsed" />
                             </Grid>
                         </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="Orientation" Value="Vertical">
+                                <Setter TargetName="PART_Track" Property="LayoutTransform">
+                                    <Setter.Value>
+                                        <RotateTransform Angle="-90" />
+                                    </Setter.Value>
+                                </Setter>
+                            </Trigger>
+                            <MultiDataTrigger>
+                                <MultiDataTrigger.Conditions>
+                                    <Condition Binding="{Binding BarVisualState}" Value="{x:Static dev:DeveloperBarVisualState.Working}" />
+                                    <Condition Binding="{Binding HasDeterminateProgress}" Value="False" />
+                                </MultiDataTrigger.Conditions>
+                                <Setter TargetName="WorkingOriginPip" Property="Visibility" Value="Visible" />
+                            </MultiDataTrigger>
+                        </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
             <Style.Triggers>
+                <Trigger Property="Orientation" Value="Vertical">
+                    <Setter Property="Width" Value="4" />
+                    <Setter Property="Height" Value="Auto" />
+                    <Setter Property="VerticalAlignment" Value="Stretch" />
+                    <Setter Property="HorizontalAlignment" Value="Center" />
+                </Trigger>
                 <DataTrigger Binding="{Binding BarVisualState}" Value="{x:Static dev:DeveloperBarVisualState.Idle}">
                     <Setter Property="Foreground" Value="{DynamicResource AgentStatusIdleBrush}" />
                 </DataTrigger>
@@ -43,6 +73,9 @@
                 <DataTrigger Binding="{Binding BarVisualState}" Value="{x:Static dev:DeveloperBarVisualState.Attention}">
                     <Setter Property="Foreground" Value="{DynamicResource AgentStatusAttentionBrush}" />
                 </DataTrigger>
+                <DataTrigger Binding="{Binding BarVisualState}" Value="{x:Static dev:DeveloperBarVisualState.Finished}">
+                    <Setter Property="Foreground" Value="{DynamicResource AgentStatusFinishedBrush}" />
+                </DataTrigger>
                 <DataTrigger Binding="{Binding BarVisualState}" Value="{x:Static dev:DeveloperBarVisualState.ErrorFailed}">
                     <Setter Property="Foreground" Value="{DynamicResource AgentStatusErrorBrush}" />
                 </DataTrigger>
@@ -51,28 +84,14 @@
     </UserControl.Resources>
 
     <Grid x:Name="CompanionTrackRoot"
-          Height="4"
           HorizontalAlignment="Stretch"
-          VerticalAlignment="Center"
+          VerticalAlignment="Stretch"
           ClipToBounds="True">
         <ProgressBar x:Name="CompanionProgressBar"
                      Style="{StaticResource CompanionAgentBarStyle}"
                      Value="{Binding BarFillPercent, Mode=OneWay}"
                      HorizontalAlignment="Stretch"
-                     VerticalAlignment="Center"
+                     VerticalAlignment="Stretch"
                      AutomationProperties.AutomationId="DeveloperCompanionProgressBar" />
-        <Border x:Name="CompanionSweepHighlight"
-                Width="64"
-                Height="4"
-                CornerRadius="2"
-                HorizontalAlignment="Left"
-                VerticalAlignment="Center"
-                Background="{DynamicResource AgentStatusWorkingBrush}"
-                Opacity="0"
-                IsHitTestVisible="False">
-            <Border.RenderTransform>
-                <TranslateTransform x:Name="CompanionSweepTransform" X="-64" />
-            </Border.RenderTransform>
-        </Border>
     </Grid>
 </UserControl>

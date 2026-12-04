@@ -18,6 +18,7 @@ using Shima.Infrastructure.Storage;
 using Shima.Presentation.Settings;
 using Shima.Presentation.Shell;
 using Shima.Presentation.Theming;
+using Shima.Presentation.WhatsNew;
 using Shima.Widgets.Clipboard;
 using Shima.Widgets.Clock;
 using Shima.Widgets.Developer;
@@ -45,6 +46,7 @@ public partial class App : Application
     private ServiceProvider? _serviceProvider;
     private ILogger? _logger;
     private SettingsWindow? _settingsWindow;
+    private WhatsNewWindow? _whatsNewWindow;
     private IDisposable? _openSettingsSubscription;
     private IDisposable? _collapsedIndicatorSubscription;
     private IDisposable? _collapsedHoveredSubscription;
@@ -303,6 +305,8 @@ public partial class App : Application
                 islandWindow,
                 () => Dispatcher.Invoke(() => Shutdown(0)),
                 () => Dispatcher.BeginInvoke(() => ShowOrActivateSettings(sectionTag: null)));
+
+            await MaybeShowWhatsNewOnStartupAsync(preferencesService).ConfigureAwait(true);
         }
         catch (Exception ex)
         {
@@ -334,6 +338,20 @@ public partial class App : Application
             }
 
             _settingsWindow = null;
+        }
+
+        if (_whatsNewWindow is not null)
+        {
+            try
+            {
+                _whatsNewWindow.Close();
+            }
+            catch
+            {
+                // Ignore What's New teardown errors on shutdown.
+            }
+
+            _whatsNewWindow = null;
         }
 
         if (_serviceProvider is not null)
@@ -432,6 +450,7 @@ public partial class App : Application
         }
 
         _settingsWindow = _serviceProvider.GetRequiredService<SettingsWindow>();
+        _settingsWindow.AttachWhatsNewCallback(ShowOrActivateWhatsNew);
         _settingsWindow.Closed += (_, _) => _settingsWindow = null;
         _settingsWindow.Show();
         if (!string.IsNullOrWhiteSpace(sectionTag))
@@ -440,6 +459,52 @@ public partial class App : Application
         }
 
         _settingsWindow.Activate();
+    }
+
+    private void ShowOrActivateWhatsNew()
+    {
+        if (_serviceProvider is null)
+        {
+            return;
+        }
+
+        if (_whatsNewWindow is { IsLoaded: true })
+        {
+            if (_whatsNewWindow.WindowState == WindowState.Minimized)
+            {
+                _whatsNewWindow.WindowState = WindowState.Normal;
+            }
+
+            _whatsNewWindow.Activate();
+            return;
+        }
+
+        _whatsNewWindow = _serviceProvider.GetRequiredService<WhatsNewWindow>();
+        _whatsNewWindow.Closed += (_, _) => _whatsNewWindow = null;
+        _whatsNewWindow.Show();
+        _whatsNewWindow.Activate();
+    }
+
+    private async Task MaybeShowWhatsNewOnStartupAsync(IAppPreferencesService preferencesService)
+    {
+        var rawRunningVersion = typeof(App).Assembly.GetName().Version?.ToString() ?? "1.1.0";
+        var normalizedVersion = WhatsNewVersionGate.NormalizeVersion(rawRunningVersion);
+        if (!WhatsNewVersionGate.ShouldShowWhatsNew(normalizedVersion, preferencesService.Current.LastSeenWhatsNewVersion))
+        {
+            return;
+        }
+
+        try
+        {
+            var updated = preferencesService.Current with { LastSeenWhatsNewVersion = normalizedVersion };
+            await preferencesService.SaveAsync(updated).ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            _logger?.Warn("Failed to persist LastSeenWhatsNewVersion.", ex);
+        }
+
+        _ = Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, ShowOrActivateWhatsNew);
     }
 
     private static void SyncIslandWidgetSlots(IslandWindow islandWindow, WidgetRegistry widgetRegistry)
@@ -468,7 +533,8 @@ public partial class App : Application
             {
                 IslandOffsetXDip = pos.OffsetXDip,
                 IslandFloatingTopOffsetDip = pos.FloatingTopOffsetDip,
-                IslandStyle = pos.NewStyle ?? preferencesService.Current.IslandStyle
+                IslandStyle = pos.NewStyle ?? preferencesService.Current.IslandStyle,
+                DockEdge = pos.NewDockEdge ?? preferencesService.Current.DockEdge
             };
             await preferencesService.SaveAsync(next).ConfigureAwait(false);
         }
@@ -491,7 +557,8 @@ public partial class App : Application
             preferences.IslandOffsetXDip,
             preferences.IslandFloatingTopOffsetDip,
             preferences.DockEdge,
-            preferences.SurfaceStyle);
+            preferences.SurfaceStyle,
+            preferences.BorderStyle);
 
     private void TryApplyGlobalHotkey(IGlobalHotkeyService hotkeyService, nint hwnd, string? rawGesture)
     {
@@ -725,5 +792,8 @@ public partial class App : Application
         services.AddSingleton<SystemTrayService>();
         services.AddSingleton<IslandWindow>();
         services.AddTransient<SettingsWindow>();
+        services.AddTransient<WhatsNewWindow>(sp => new WhatsNewWindow(
+            sp.GetService<IPowerAndMotionMonitor>(),
+            sp.GetService<ThemeRenderer>()));
     }
 }

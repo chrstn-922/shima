@@ -74,3 +74,13 @@ public interface IReducedMotionAware
 {
     void SetReducedMotion(bool isReducedMotion);
 }
+
+public interface IIslandBorderStyleAware
+{
+    void SetIslandBorderStyle(IslandBorderStyle borderStyle);
+}
+
+public interface IIslandOrientationAware
+{
+    void SetIslandPlacement(IslandStyle islandStyle, ScreenEdge dockEdge);
+}

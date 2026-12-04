@@ -57,7 +57,11 @@
 
         <Grid Grid.Column="0">
             <ContentPresenter x:Name="ActiveWidgetContentPresenter"
-                              Visibility="Collapsed" />
+                              Visibility="Collapsed">
+                <ContentPresenter.RenderTransform>
+                    <TranslateTransform x:Name="ActiveWidgetTranslateTransform" Y="0" />
+                </ContentPresenter.RenderTransform>
+            </ContentPresenter>
 
             <StackPanel x:Name="EmptyStatePanel"
                         VerticalAlignment="Center"

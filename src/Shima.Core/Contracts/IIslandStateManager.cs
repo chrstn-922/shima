@@ -20,6 +20,7 @@ public enum PowerProfile
 
 public enum CompactPillPriority
 {
+    CompanionOnly = -1,
     Background = 0,
     Normal = 1,
     Urgent = 2

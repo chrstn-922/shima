@@ -17,7 +17,8 @@ namespace Shima.Presentation.Shell;
 public sealed record IslandPositionCommittedEventArgs(
     double OffsetXDip,
     double? FloatingTopOffsetDip,
-    IslandStyle? NewStyle = null);
+    IslandStyle? NewStyle = null,
+    ScreenEdge? NewDockEdge = null);
 
 public partial class IslandWindow : Window
 {
@@ -30,6 +31,11 @@ public partial class IslandWindow : Window
     private const double FloatingPadSideDip = 14.0;
     private const double FloatingPadTopDip = 10.0;
     private const double FloatingPadBottomDip = 16.0;
+    private const double GlowPadSideDip = 16.0;
+    private const double GlowPadTopDip = 14.0;
+    private const double GlowPadBottomDip = 16.0;
+    private const double SideEdgeGlowPadVerticalDip = 18.0;
+    private const double AuroraShimmerDurationSeconds = 7.0;
     private const double FloatingHoverLiftScale = 1.02;
     private const double DragLiftScale = 1.03;
     private const double FloatingRestingShadowOpacity = 0.34;
@@ -77,8 +83,21 @@ public partial class IslandWindow : Window
     private string? _specificMonitorDeviceId;
     private ScreenEdge _dockEdge = ScreenEdge.Top;
     private SurfaceStyle _surfaceStyle = SurfaceStyle.SolidDark;
+    private IslandBorderStyle _borderStyle = IslandBorderStyle.Classic;
     private IslandStyle _islandStyle = IslandStyle.DockedNotch;
+    private LinearGradientBrush? _auroraBorderBrush;
+    private RotateTransform? _auroraGradientRotateTransform;
+    private BlurEffect? _auroraBlurEffect;
+    private bool _isAuroraShimmerActive;
+    private const double BumpSwipeRestoreThresholdDip = 12.0;
+    private const long PostBumpRestoreHoverCooldownMs = 800;
     private bool _isSwallowed;
+    private double _preSwallowOffsetXDip;
+    private double _preSwallowTopOffsetDip;
+    private bool _bumpSwipeArmed;
+    private Point _bumpSwipeStartScreenPx;
+    private bool _suppressNextWindowMouseLeftButtonUp;
+    private long _suppressHoverExpandUntilTickMs;
     private Action? _requestOpenSettings;
     private Action? _requestQuit;
     private bool _lockIslandPosition;
@@ -147,6 +166,7 @@ public partial class IslandWindow : Window
     private Point _dragStartCursorScreenPx;
     private double _dragStartOffsetXDip;
     private double _dragStartTopOffsetDip;
+    private double _liveDragEdgePullDip;
 
     private DipRect _currentVisualBoundsDip;
     private DipRect _currentWindowBoundsDip;
@@ -205,6 +225,8 @@ public partial class IslandWindow : Window
         ExpandedLayer.AddHandler(UIElement.PreviewMouseLeftButtonDownEvent, new MouseButtonEventHandler(OnExpandedLayerPreviewMouseDown), handledEventsToo: true);
         ExpandedLayer.AddHandler(Keyboard.GotKeyboardFocusEvent, new KeyboardFocusChangedEventHandler(OnExpandedLayerGotKeyboardFocus), handledEventsToo: true);
         ExpandedLayer.AddHandler(Keyboard.LostKeyboardFocusEvent, new KeyboardFocusChangedEventHandler(OnExpandedLayerLostKeyboardFocus), handledEventsToo: true);
+        IslandContextMenu.Opened += OnIslandContextMenuOpened;
+        IslandContextMenu.Closed += OnIslandContextMenuClosed;
 
         if (_eventDispatcher is not null)
         {
@@ -247,6 +269,16 @@ public partial class IslandWindow : Window
     public WidgetHost WidgetHost => WidgetHostControl;
 
     public IslandStyle CurrentIslandStyle => _islandStyle;
+
+    public ScreenEdge CurrentDockEdge => _dockEdge;
+
+    public SurfaceStyle CurrentSurfaceStyle => _surfaceStyle;
+
+    public IslandBorderStyle CurrentBorderStyle => _borderStyle;
+
+    public bool IsAuroraShimmerActive => _isAuroraShimmerActive;
+
+    public Thickness CurrentPaddingDip => ResolveCurrentPadding(_currentVisualSpec);
 
     public bool IsPositionLocked => _lockIslandPosition;
 
@@ -312,6 +344,21 @@ public partial class IslandWindow : Window
         ActiveCustomContentPresenter.Visibility = content is not null ? Visibility.Visible : Visibility.Collapsed;
         ActiveCustomContentPresenter.IsHitTestVisible = content is not null;
         ActiveDefaultBadgePanel.Visibility = content is null ? Visibility.Visible : Visibility.Collapsed;
+        if (content is IReducedMotionAware motionAware)
+        {
+            motionAware.SetReducedMotion(_powerAndMotionMonitor.IsReducedMotionEnabled);
+        }
+
+        if (content is IIslandBorderStyleAware borderAware)
+        {
+            borderAware.SetIslandBorderStyle(_borderStyle);
+        }
+
+        if (content is IIslandOrientationAware orientationAware)
+        {
+            orientationAware.SetIslandPlacement(_islandStyle, _dockEdge);
+        }
+
         NotifyPrimaryCompactCompanionChanged(isActive: false);
     }
 
@@ -329,6 +376,16 @@ public partial class IslandWindow : Window
         if (content is IReducedMotionAware motionAware)
         {
             motionAware.SetReducedMotion(_powerAndMotionMonitor.IsReducedMotionEnabled);
+        }
+
+        if (content is IIslandBorderStyleAware borderAware)
+        {
+            borderAware.SetIslandBorderStyle(_borderStyle);
+        }
+
+        if (content is IIslandOrientationAware orientationAware)
+        {
+            orientationAware.SetIslandPlacement(_islandStyle, _dockEdge);
         }
 
         if (content is not null && hadContent && ReferenceEquals(ActiveCompanionContentPresenter.Content, content))
@@ -389,6 +446,16 @@ public partial class IslandWindow : Window
         {
             Dispatcher.BeginInvoke(() => SetCollapsedStatusContent(content));
             return;
+        }
+
+        if (content is IReducedMotionAware motionAware)
+        {
+            motionAware.SetReducedMotion(_powerAndMotionMonitor.IsReducedMotionEnabled);
+        }
+
+        if (content is IIslandOrientationAware orientationAware)
+        {
+            orientationAware.SetIslandPlacement(_islandStyle, _dockEdge);
         }
 
         CollapsedOverlayContentPresenter.Content = content;
@@ -453,7 +520,8 @@ public partial class IslandWindow : Window
             islandOffsetXDip,
             islandFloatingTopOffsetDip,
             ScreenEdge.Top,
-            SurfaceStyle.SolidDark);
+            SurfaceStyle.SolidDark,
+            _borderStyle);
 
     public void ApplyBehaviorPreferences(
         MonitorSelectionMode monitorSelectionMode,
@@ -467,13 +535,43 @@ public partial class IslandWindow : Window
         double islandOffsetXDip,
         double? islandFloatingTopOffsetDip,
         ScreenEdge dockEdge,
-        SurfaceStyle surfaceStyle)
+        SurfaceStyle surfaceStyle) =>
+        ApplyBehaviorPreferences(
+            monitorSelectionMode,
+            specificMonitorDeviceId,
+            expandOnHover,
+            hoverExpandDelayMs,
+            autoCollapseDelayMs,
+            fullscreenBreakthroughAlerts,
+            islandStyle,
+            lockIslandPosition,
+            islandOffsetXDip,
+            islandFloatingTopOffsetDip,
+            dockEdge,
+            surfaceStyle,
+            _borderStyle);
+
+    public void ApplyBehaviorPreferences(
+        MonitorSelectionMode monitorSelectionMode,
+        string? specificMonitorDeviceId,
+        bool expandOnHover,
+        int hoverExpandDelayMs,
+        int autoCollapseDelayMs,
+        bool fullscreenBreakthroughAlerts,
+        IslandStyle islandStyle,
+        bool lockIslandPosition,
+        double islandOffsetXDip,
+        double? islandFloatingTopOffsetDip,
+        ScreenEdge dockEdge,
+        SurfaceStyle surfaceStyle,
+        IslandBorderStyle borderStyle)
     {
         var previousMonitorMode = _monitorSelectionMode;
         var previousDeviceId = _specificMonitorDeviceId;
         var previousStyle = _islandStyle;
         var previousEdge = _dockEdge;
         var previousSurfaceStyle = _surfaceStyle;
+        var previousBorderStyle = _borderStyle;
         var previousOffsetX = _persistedOffsetXDip;
         var previousFloatingTop = _persistedFloatingTopOffsetDip;
 
@@ -486,7 +584,9 @@ public partial class IslandWindow : Window
 
         _islandStyle = Enum.IsDefined(islandStyle) ? islandStyle : IslandStyle.DockedNotch;
         _dockEdge = Enum.IsDefined(dockEdge) ? dockEdge : ScreenEdge.Top;
+        UpdateSwallowedBumpPlacement();
         _surfaceStyle = Enum.IsDefined(surfaceStyle) ? surfaceStyle : SurfaceStyle.SolidDark;
+        _borderStyle = Enum.IsDefined(borderStyle) ? borderStyle : IslandBorderStyle.Classic;
         _lockIslandPosition = lockIslandPosition;
         if (_lockIslandPosition && (_isDragging || _dragArmed))
         {
@@ -509,12 +609,18 @@ public partial class IslandWindow : Window
         _currentMonitor = nextMonitor;
         SyncFullscreenForCurrentMonitor();
 
-        var styleChanged = previousStyle != _islandStyle || previousEdge != _dockEdge || previousSurfaceStyle != _surfaceStyle;
+        var styleChanged = previousStyle != _islandStyle
+            || previousEdge != _dockEdge
+            || previousSurfaceStyle != _surfaceStyle
+            || previousBorderStyle != _borderStyle;
         var positionChanged = Math.Abs(previousOffsetX - _persistedOffsetXDip) > 0.25
             || Math.Abs((previousFloatingTop ?? IslandPositionMath.DefaultFloatingTopMarginDip)
                         - (_persistedFloatingTopOffsetDip ?? IslandPositionMath.DefaultFloatingTopMarginDip)) > 0.25;
 
         ApplySurfaceStyleTheme();
+        _currentVisualSpec = GetSpecForCurrentPlacement(_renderedState);
+        ApplyOrientationAwareShellChrome(_renderedState);
+        NotifyOrientationAwareContent();
 
         var immediate = _hwnd == 0 || monitorChanged || _powerAndMotionMonitor.IsReducedMotionEnabled;
 
@@ -570,14 +676,27 @@ public partial class IslandWindow : Window
             return;
         }
 
+        _preSwallowOffsetXDip = _liveOffsetXDip;
+        _preSwallowTopOffsetDip = _liveTopOffsetDip;
+        _positionGlideActive = false;
         _isSwallowed = true;
+        _bumpSwipeArmed = false;
+        _suppressNextWindowMouseLeftButtonUp = false;
+        FinishArmedOrActiveDrag(commit: false);
+        _hoverExpandTimer.Stop();
+        _autoCollapseTimer.Stop();
+        SetPointerHoveringSurface(false);
+        UpdateSwallowedBumpPlacement();
+        SyncAuroraShimmerState();
         var reduced = immediate || _powerAndMotionMonitor.IsReducedMotionEnabled;
 
         if (reduced)
         {
             MainIslandSurfaceHost.Visibility = Visibility.Collapsed;
+            SwallowedBumpHitTarget.Visibility = Visibility.Visible;
             SwallowedBumpHandle.Visibility = Visibility.Visible;
             SwallowedBumpHandle.Opacity = 1.0;
+            ApplyResolvedPlacementFrame();
         }
         else
         {
@@ -590,7 +709,9 @@ public partial class IslandWindow : Window
                 if (_isSwallowed)
                 {
                     MainIslandSurfaceHost.Visibility = Visibility.Collapsed;
+                    SwallowedBumpHitTarget.Visibility = Visibility.Visible;
                     SwallowedBumpHandle.Visibility = Visibility.Visible;
+                    ApplyResolvedPlacementFrame();
                     var bumpAnim = new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(120))
                     {
                         EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
@@ -610,14 +731,33 @@ public partial class IslandWindow : Window
         }
 
         _isSwallowed = false;
+        _bumpSwipeArmed = false;
+        _hoverExpandTimer.Stop();
+        _suppressHoverExpandUntilTickMs = Environment.TickCount64 + PostBumpRestoreHoverCooldownMs;
+        if (SwallowedBumpHitTarget.IsMouseCaptured)
+        {
+            SwallowedBumpHitTarget.ReleaseMouseCapture();
+        }
+
+        if (_stateManager.CurrentState is IslandShellState.Expanded or IslandShellState.Notification)
+        {
+            _stateManager.ClearNotificationPeek();
+            _stateManager.RequestUserCollapse();
+        }
+
         var reduced = immediate || _powerAndMotionMonitor.IsReducedMotionEnabled;
 
         SwallowedBumpHandle.Visibility = Visibility.Collapsed;
+        SwallowedBumpHitTarget.Visibility = Visibility.Collapsed;
         MainIslandSurfaceHost.Visibility = Visibility.Visible;
+        SyncAuroraShimmerState();
 
+        _liveOffsetXDip = _preSwallowOffsetXDip;
+        _liveTopOffsetDip = _preSwallowTopOffsetDip;
         if (reduced)
         {
             MainIslandSurfaceHost.Opacity = 1.0;
+            ApplyResolvedPlacementFrame();
         }
         else
         {
@@ -626,18 +766,266 @@ public partial class IslandWindow : Window
                 EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
             };
             MainIslandSurfaceHost.BeginAnimation(OpacityProperty, anim);
+            StartPositionGlide(_preSwallowOffsetXDip, _preSwallowTopOffsetDip, PositionGlideDurationMs, immediate: false);
+        }
+    }
+
+    private IslandVisualSpec GetSpecForCurrentPlacement(IslandShellState state) =>
+        ConcaveNotchGeometryBuilder.GetSpecForState(state, _islandStyle, _dockEdge);
+
+    private bool IsVerticalSideCapsule(IslandShellState? explicitState = null) =>
+        ConcaveNotchGeometryBuilder.IsVerticalSideEdgeState(
+            explicitState ?? _renderedState,
+            _islandStyle,
+            _dockEdge);
+
+    private (double OriginX, double OriginY) GetMorphTransformOrigin()
+    {
+        if (!IsEffectiveEdgeDock)
+        {
+            return (0.5, 0.0);
+        }
+
+        return _dockEdge switch
+        {
+            ScreenEdge.Left => (0.0, 0.5),
+            ScreenEdge.Right => (1.0, 0.5),
+            ScreenEdge.Bottom => (0.5, 1.0),
+            _ => (0.5, 0.0)
+        };
+    }
+
+    private void ApplyOrientationAwareShellChrome(IslandShellState state)
+    {
+        if (IsSideEdgeDock)
+        {
+            var sideExpanded = ConcaveNotchGeometryBuilder.ExpandedSideSpec;
+            var earClearance = ConcaveNotchGeometryBuilder.StrokeInsetDip + sideExpanded.EarRadiusDip;
+            ExpandedLayer.Margin = new Thickness(36, earClearance + 17.0, 34, earClearance + 17.0);
+        }
+        else
+        {
+            ExpandedLayer.SetResourceReference(FrameworkElement.MarginProperty, "IslandExpandedPadding");
+        }
+
+        var isVertical = IsVerticalSideCapsule(state);
+        if (isVertical)
+        {
+            ActiveLayer.Margin = _dockEdge == ScreenEdge.Left
+                ? new Thickness(4, 14, 9, 14)
+                : new Thickness(9, 14, 4, 14);
+            ActiveDefaultBadgePanel.Orientation = Orientation.Vertical;
+            ActiveBadgeText.Visibility = Visibility.Collapsed;
+
+            CollapsedOverlayContentPresenter.Margin = new Thickness(0, 14, 0, 14);
+            CollapsedOverlayContentPresenter.VerticalAlignment = VerticalAlignment.Stretch;
+            CollapsedOverlayContentPresenter.HorizontalAlignment = HorizontalAlignment.Center;
+
+            ActiveCompanionHost.Width = 4.0;
+            ActiveCompanionHost.Height = double.NaN;
+            ActiveCompanionHost.VerticalAlignment = VerticalAlignment.Stretch;
+            ActiveCompanionHost.HorizontalAlignment = _dockEdge == ScreenEdge.Left
+                ? HorizontalAlignment.Right
+                : HorizontalAlignment.Left;
+            ActiveCompanionHost.Margin = _dockEdge == ScreenEdge.Left
+                ? new Thickness(0, 26, 3.5, 26)
+                : new Thickness(3.5, 26, 0, 26);
+            ActiveCompanionHost.RenderTransformOrigin = _dockEdge == ScreenEdge.Left
+                ? new Point(1.0, 0.5)
+                : new Point(0.0, 0.5);
+        }
+        else
+        {
+            ActiveLayer.SetResourceReference(FrameworkElement.MarginProperty, "IslandActivePillPadding");
+            ActiveDefaultBadgePanel.Orientation = Orientation.Horizontal;
+            ActiveBadgeText.Visibility = Visibility.Visible;
+
+            CollapsedOverlayContentPresenter.SetResourceReference(FrameworkElement.MarginProperty, "IslandCollapsedOverlayPadding");
+            CollapsedOverlayContentPresenter.VerticalAlignment = VerticalAlignment.Bottom;
+            CollapsedOverlayContentPresenter.HorizontalAlignment = HorizontalAlignment.Stretch;
+
+            ActiveCompanionHost.Width = double.NaN;
+            ActiveCompanionHost.Height = 4.0;
+            ActiveCompanionHost.VerticalAlignment = VerticalAlignment.Bottom;
+            ActiveCompanionHost.HorizontalAlignment = HorizontalAlignment.Stretch;
+            ActiveCompanionHost.Margin = new Thickness(28, 0, 28, 2.5);
+            ActiveCompanionHost.RenderTransformOrigin = new Point(0.5, 1.0);
+        }
+    }
+
+    private bool IsEffectiveEdgeDock =>
+        _islandStyle == IslandStyle.EdgeDock
+        || (_islandStyle == IslandStyle.DockedNotch && _dockEdge != ScreenEdge.Top);
+
+    private bool IsSideEdgeDock =>
+        IsEffectiveEdgeDock && _dockEdge is ScreenEdge.Left or ScreenEdge.Right;
+
+    private (double InsetLeftDip, double VisualWidthDip, double VisualHeightDip) GetCurrentVisualDimensions(
+        IslandVisualSpec spec,
+        double floatingProgress) =>
+        IsSideEdgeDock
+            ? (0.0, spec.WidthDip, spec.HeightDip)
+            : IslandPositionMath.GetVisualDimensions(spec.WidthDip, spec.HeightDip, spec.EarRadiusDip, floatingProgress);
+
+    private void NotifyOrientationAwareContent()
+    {
+        if (ActiveCustomContentPresenter.Content is IIslandOrientationAware compactOrientation)
+        {
+            compactOrientation.SetIslandPlacement(_islandStyle, _dockEdge);
+        }
+
+        if (ActiveCompanionContentPresenter.Content is IIslandOrientationAware companionOrientation)
+        {
+            companionOrientation.SetIslandPlacement(_islandStyle, _dockEdge);
+        }
+
+        if (CollapsedOverlayContentPresenter.Content is IIslandOrientationAware collapsedOrientation)
+        {
+            collapsedOrientation.SetIslandPlacement(_islandStyle, _dockEdge);
         }
     }
 
     private void OnWindowMouseRightButtonUp(object sender, MouseButtonEventArgs e)
     {
-        if (_isClickThroughActive || _isSwallowed)
+        if (_isClickThroughActive || _isSwallowed || _isDragging)
         {
             return;
         }
 
+        _hoverExpandTimer.Stop();
+        _autoCollapseTimer.Stop();
+        ConfigureContextMenuPlacement();
         IslandContextMenu.IsOpen = true;
         e.Handled = true;
+    }
+
+    private void OnWindowContextMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        if (_isClickThroughActive || _isSwallowed || _isDragging)
+        {
+            e.Handled = true;
+            return;
+        }
+
+        _hoverExpandTimer.Stop();
+        _autoCollapseTimer.Stop();
+        ConfigureContextMenuPlacement();
+    }
+
+    private int _contextMenuAnimGeneration;
+
+    private void OnIslandContextMenuOpened(object sender, RoutedEventArgs e)
+    {
+        var gen = ++_contextMenuAnimGeneration;
+        IslandContextMenu.ApplyTemplate();
+        if (IslandContextMenu.Template?.FindName("MenuRootBorder", IslandContextMenu) is not Border menuRoot
+            || IslandContextMenu.Template?.FindName("MenuOpenScaleTransform", IslandContextMenu) is not ScaleTransform scale)
+        {
+            return;
+        }
+
+        menuRoot.BeginAnimation(OpacityProperty, null);
+        scale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+        scale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+
+        if (_powerAndMotionMonitor.IsReducedMotionEnabled)
+        {
+            menuRoot.Opacity = 1.0;
+            scale.ScaleX = 1.0;
+            scale.ScaleY = 1.0;
+            return;
+        }
+
+        var duration = TimeSpan.FromMilliseconds(150);
+        menuRoot.Opacity = 0.0;
+        scale.ScaleX = 0.96;
+        scale.ScaleY = 0.96;
+
+        var fade = new DoubleAnimation(0.0, 1.0, duration) { EasingFunction = _cubicEaseOut };
+        var sx = new DoubleAnimation(0.96, 1.0, duration) { EasingFunction = _cubicEaseOut };
+        var sy = new DoubleAnimation(0.96, 1.0, duration) { EasingFunction = _cubicEaseOut };
+        fade.Completed += (_, _) =>
+        {
+            if (_contextMenuAnimGeneration != gen)
+            {
+                return;
+            }
+
+            menuRoot.BeginAnimation(OpacityProperty, null);
+            scale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+            scale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+            menuRoot.Opacity = 1.0;
+            scale.ScaleX = 1.0;
+            scale.ScaleY = 1.0;
+        };
+
+        menuRoot.BeginAnimation(OpacityProperty, fade);
+        scale.BeginAnimation(ScaleTransform.ScaleXProperty, sx);
+        scale.BeginAnimation(ScaleTransform.ScaleYProperty, sy);
+    }
+
+    private void OnIslandContextMenuClosed(object sender, RoutedEventArgs e)
+    {
+        _contextMenuAnimGeneration++;
+        if (IslandContextMenu.Template?.FindName("MenuRootBorder", IslandContextMenu) is Border menuRoot
+            && IslandContextMenu.Template?.FindName("MenuOpenScaleTransform", IslandContextMenu) is ScaleTransform scale)
+        {
+            menuRoot.BeginAnimation(OpacityProperty, null);
+            scale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+            scale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+            menuRoot.Opacity = 1.0;
+            scale.ScaleX = 1.0;
+            scale.ScaleY = 1.0;
+        }
+    }
+
+    internal void ConfigureContextMenuPlacement()
+    {
+        var (insetLeft, visualW, visualH) = GetCurrentVisualDimensions(_currentVisualSpec, _floatingProgress);
+
+        IslandContextMenu.PlacementTarget = MainIslandSurfaceHost;
+        IslandContextMenu.PlacementRectangle = new Rect(insetLeft, 0.0, visualW, visualH);
+
+        const double menuGapDip = 8.0;
+        if (IsEffectiveEdgeDock)
+        {
+            switch (_dockEdge)
+            {
+                case ScreenEdge.Left:
+                    IslandContextMenu.Placement = PlacementMode.Right;
+                    IslandContextMenu.HorizontalOffset = menuGapDip;
+                    IslandContextMenu.VerticalOffset = 0.0;
+                    return;
+                case ScreenEdge.Right:
+                    IslandContextMenu.Placement = PlacementMode.Left;
+                    IslandContextMenu.HorizontalOffset = -menuGapDip;
+                    IslandContextMenu.VerticalOffset = 0.0;
+                    return;
+                case ScreenEdge.Bottom:
+                    IslandContextMenu.Placement = PlacementMode.Top;
+                    IslandContextMenu.HorizontalOffset = 0.0;
+                    IslandContextMenu.VerticalOffset = -menuGapDip;
+                    return;
+            }
+        }
+
+        var workArea = IslandPositionMath.GetEffectiveWorkArea(_currentMonitor);
+        var scale = IslandPositionMath.GetEffectiveDpiScale(_currentMonitor.DpiScale);
+        var workBottomDip = (workArea.Top + workArea.Height) / scale;
+        var bottomClearanceDip = workBottomDip - _currentVisualBoundsDip.Bottom;
+
+        if (_islandStyle == IslandStyle.FloatingPill && bottomClearanceDip < 170.0)
+        {
+            IslandContextMenu.Placement = PlacementMode.Top;
+            IslandContextMenu.HorizontalOffset = 0.0;
+            IslandContextMenu.VerticalOffset = -menuGapDip;
+        }
+        else
+        {
+            IslandContextMenu.Placement = PlacementMode.Bottom;
+            IslandContextMenu.HorizontalOffset = 0.0;
+            IslandContextMenu.VerticalOffset = menuGapDip;
+        }
     }
 
     private void OnHideForNowClicked(object sender, RoutedEventArgs e) => HideForNow();
@@ -651,7 +1039,174 @@ public partial class IslandWindow : Window
 
     private void OnMenuQuitClicked(object sender, RoutedEventArgs e) => _requestQuit?.Invoke();
 
-    private void OnSwallowedBumpClicked(object sender, MouseButtonEventArgs e) => RestoreFromSwallowed();
+    internal bool IsBumpSwipeArmedForTesting => _bumpSwipeArmed;
+
+    internal bool IsMainDragArmedForTesting => _dragArmed || _isDragging;
+
+    private void OnSwallowedBumpPreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (!_isSwallowed || e.ChangedButton != MouseButton.Left)
+        {
+            return;
+        }
+
+        _bumpSwipeArmed = true;
+        _bumpSwipeStartScreenPx = SampleCursorScreenPosition(e.GetPosition(this));
+        _hoverExpandTimer.Stop();
+        if (e.LeftButton == MouseButtonState.Pressed)
+        {
+            SwallowedBumpHitTarget.CaptureMouse();
+        }
+
+        e.Handled = true;
+    }
+
+    private void OnSwallowedBumpPreviewMouseMove(object sender, MouseEventArgs e)
+    {
+        if (!_bumpSwipeArmed || !_isSwallowed)
+        {
+            return;
+        }
+
+        if (e.LeftButton != MouseButtonState.Pressed)
+        {
+            _bumpSwipeArmed = false;
+            if (SwallowedBumpHitTarget.IsMouseCaptured)
+            {
+                SwallowedBumpHitTarget.ReleaseMouseCapture();
+            }
+
+            return;
+        }
+
+        var currentScreenPx = SampleCursorScreenPosition(e.GetPosition(this));
+        var scale = IslandPositionMath.GetEffectiveDpiScale(_currentMonitor.DpiScale);
+        var dxDip = (currentScreenPx.X - _bumpSwipeStartScreenPx.X) / scale;
+        var dyDip = (currentScreenPx.Y - _bumpSwipeStartScreenPx.Y) / scale;
+
+        TryRestoreFromBumpSwipeDelta(dxDip, dyDip, triggeredBySwipe: true);
+        e.Handled = true;
+    }
+
+    private void OnSwallowedBumpPreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (!_bumpSwipeArmed)
+        {
+            if (_isSwallowed && e.ChangedButton == MouseButton.Left)
+            {
+                e.Handled = true;
+            }
+
+            return;
+        }
+
+        _bumpSwipeArmed = false;
+        _suppressNextWindowMouseLeftButtonUp = false;
+        if (SwallowedBumpHitTarget.IsMouseCaptured)
+        {
+            SwallowedBumpHitTarget.ReleaseMouseCapture();
+        }
+
+        RestoreFromSwallowed();
+        e.Handled = true;
+    }
+
+    private void OnSwallowedBumpLostMouseCapture(object sender, MouseEventArgs e)
+    {
+        _bumpSwipeArmed = false;
+    }
+
+    internal bool SimulateBumpSwipeForTesting(double dxDip, double dyDip)
+    {
+        if (!_isSwallowed)
+        {
+            return false;
+        }
+
+        _bumpSwipeArmed = true;
+        return TryRestoreFromBumpSwipeDelta(dxDip, dyDip, triggeredBySwipe: true);
+    }
+
+    private ScreenEdge ResolveSwallowedEdge() =>
+        _islandStyle == IslandStyle.EdgeDock || (_islandStyle == IslandStyle.DockedNotch && _dockEdge != ScreenEdge.Top)
+            ? _dockEdge
+            : ScreenEdge.Top;
+
+    private bool TryRestoreFromBumpSwipeDelta(double dxDip, double dyDip, bool triggeredBySwipe)
+    {
+        var inwardDip = ResolveSwallowedEdge() switch
+        {
+            ScreenEdge.Bottom => -dyDip,
+            ScreenEdge.Left => dxDip,
+            ScreenEdge.Right => -dxDip,
+            _ => dyDip
+        };
+
+        if (inwardDip < BumpSwipeRestoreThresholdDip)
+        {
+            return false;
+        }
+
+        _bumpSwipeArmed = false;
+        _suppressNextWindowMouseLeftButtonUp = triggeredBySwipe;
+        RestoreFromSwallowed();
+        return true;
+    }
+
+    private void UpdateSwallowedBumpPlacement()
+    {
+        switch (ResolveSwallowedEdge())
+        {
+            case ScreenEdge.Bottom:
+                SwallowedBumpHitTarget.Width = 80;
+                SwallowedBumpHitTarget.Height = 24;
+                SwallowedBumpHitTarget.HorizontalAlignment = HorizontalAlignment.Center;
+                SwallowedBumpHitTarget.VerticalAlignment = VerticalAlignment.Bottom;
+                SwallowedBumpHandle.Width = 48;
+                SwallowedBumpHandle.Height = 8;
+                SwallowedBumpHandle.CornerRadius = new CornerRadius(6, 6, 0, 0);
+                SwallowedBumpHandle.BorderThickness = new Thickness(1, 1, 1, 0);
+                SwallowedBumpHandle.HorizontalAlignment = HorizontalAlignment.Center;
+                SwallowedBumpHandle.VerticalAlignment = VerticalAlignment.Bottom;
+                break;
+            case ScreenEdge.Left:
+                SwallowedBumpHitTarget.Width = 24;
+                SwallowedBumpHitTarget.Height = 80;
+                SwallowedBumpHitTarget.HorizontalAlignment = HorizontalAlignment.Left;
+                SwallowedBumpHitTarget.VerticalAlignment = VerticalAlignment.Center;
+                SwallowedBumpHandle.Width = 8;
+                SwallowedBumpHandle.Height = 24;
+                SwallowedBumpHandle.CornerRadius = new CornerRadius(0, 6, 6, 0);
+                SwallowedBumpHandle.BorderThickness = new Thickness(0, 1, 1, 1);
+                SwallowedBumpHandle.HorizontalAlignment = HorizontalAlignment.Left;
+                SwallowedBumpHandle.VerticalAlignment = VerticalAlignment.Center;
+                break;
+            case ScreenEdge.Right:
+                SwallowedBumpHitTarget.Width = 24;
+                SwallowedBumpHitTarget.Height = 80;
+                SwallowedBumpHitTarget.HorizontalAlignment = HorizontalAlignment.Right;
+                SwallowedBumpHitTarget.VerticalAlignment = VerticalAlignment.Center;
+                SwallowedBumpHandle.Width = 8;
+                SwallowedBumpHandle.Height = 24;
+                SwallowedBumpHandle.CornerRadius = new CornerRadius(6, 0, 0, 6);
+                SwallowedBumpHandle.BorderThickness = new Thickness(1, 1, 0, 1);
+                SwallowedBumpHandle.HorizontalAlignment = HorizontalAlignment.Right;
+                SwallowedBumpHandle.VerticalAlignment = VerticalAlignment.Center;
+                break;
+            default:
+                SwallowedBumpHitTarget.Width = 80;
+                SwallowedBumpHitTarget.Height = 24;
+                SwallowedBumpHitTarget.HorizontalAlignment = HorizontalAlignment.Center;
+                SwallowedBumpHitTarget.VerticalAlignment = VerticalAlignment.Top;
+                SwallowedBumpHandle.Width = 48;
+                SwallowedBumpHandle.Height = 8;
+                SwallowedBumpHandle.CornerRadius = new CornerRadius(0, 0, 6, 6);
+                SwallowedBumpHandle.BorderThickness = new Thickness(1, 0, 1, 1);
+                SwallowedBumpHandle.HorizontalAlignment = HorizontalAlignment.Center;
+                SwallowedBumpHandle.VerticalAlignment = VerticalAlignment.Top;
+                break;
+        }
+    }
 
     public void ReanchorToPrimaryMonitor()
     {
@@ -709,6 +1264,28 @@ public partial class IslandWindow : Window
             return false;
         }
 
+        if (_isSwallowed)
+        {
+            if (SwallowedBumpHitTarget.IsVisible)
+            {
+                try
+                {
+                    var ptInBump = TranslatePoint(windowDipPoint, SwallowedBumpHitTarget);
+                    var hitW = SwallowedBumpHitTarget.ActualWidth > 0 ? SwallowedBumpHitTarget.ActualWidth : SwallowedBumpHitTarget.Width;
+                    var hitH = SwallowedBumpHitTarget.ActualHeight > 0 ? SwallowedBumpHitTarget.ActualHeight : SwallowedBumpHitTarget.Height;
+                    if (ptInBump.X >= 0 && ptInBump.X <= hitW && ptInBump.Y >= 0 && ptInBump.Y <= hitH)
+                    {
+                        return true;
+                    }
+                }
+                catch (InvalidOperationException)
+                {
+                }
+            }
+
+            return false;
+        }
+
         if (NotchSurfacePath.IsVisible && NotchSurfacePath.Data is Geometry surfaceGeometry)
         {
             try
@@ -742,7 +1319,8 @@ public partial class IslandWindow : Window
         _isDragging = false;
         _dragHandledClickSuppression = false;
         _dragStartOffsetXDip = _liveOffsetXDip;
-        _dragStartTopOffsetDip = _liveTopOffsetDip;
+        _dragStartTopOffsetDip = _islandStyle == IslandStyle.FloatingPill ? _liveTopOffsetDip : 0.0;
+        _liveDragEdgePullDip = 0.0;
         ApplyDragDeltaDip(deltaXDip, deltaYDip, capturePointer: false);
 
         if (completeDrop)
@@ -803,8 +1381,9 @@ public partial class IslandWindow : Window
         _overlayWindowAdapter.ApplyNonActivatingStyles(_hwnd);
         _powerAndMotionMonitor.Attach(_hwnd);
         _fullscreenDetector.Attach(_hwnd);
+        WidgetHostControl.SetReducedMotion(_powerAndMotionMonitor.IsReducedMotionEnabled);
 
-        _floatingProgress = _islandStyle == IslandStyle.FloatingPill ? 1.0 : 0.0;
+        _floatingProgress = !IsSideEdgeDock && _islandStyle is IslandStyle.FloatingPill or IslandStyle.EdgeDock ? 1.0 : 0.0;
         _styleMorphTarget = _floatingProgress;
         _liveOffsetXDip = _persistedOffsetXDip;
         _liveTopOffsetDip = IslandPositionMath.ResolveEffectiveTopOffsetDip(_islandStyle, _persistedFloatingTopOffsetDip);
@@ -817,6 +1396,7 @@ public partial class IslandWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         DetachMotionLoop();
+        StopAuroraShimmer();
         StopAllTransientTimers();
 
         _inputFocusSubscription?.Dispose();
@@ -914,10 +1494,22 @@ public partial class IslandWindow : Window
     {
         void SyncMotion()
         {
+            if (ActiveCustomContentPresenter.Content is IReducedMotionAware primaryAware)
+            {
+                primaryAware.SetReducedMotion(isReducedMotion);
+            }
+
             if (ActiveCompanionContentPresenter.Content is IReducedMotionAware aware)
             {
                 aware.SetReducedMotion(isReducedMotion);
             }
+
+            if (CollapsedOverlayContentPresenter.Content is IReducedMotionAware collapsedAware)
+            {
+                collapsedAware.SetReducedMotion(isReducedMotion);
+            }
+
+            WidgetHostControl.SetReducedMotion(isReducedMotion);
 
             if (isReducedMotion)
             {
@@ -931,6 +1523,8 @@ public partial class IslandWindow : Window
                     AnimateCompanionEnter(immediate: true);
                 }
             }
+
+            SyncAuroraShimmerState();
         }
 
         if (Dispatcher.CheckAccess())
@@ -977,6 +1571,7 @@ public partial class IslandWindow : Window
             _positionGlideActive = false;
             _liftAnimActive = false;
             DetachMotionLoop();
+            StopAuroraShimmer();
             RestoreClickThroughImmediate();
 
             if (_targetCompanionContent is null || ActiveCompanionHost.Visibility == Visibility.Visible)
@@ -990,6 +1585,7 @@ public partial class IslandWindow : Window
             }
 
             _renderedState = nextState;
+        SyncAuroraShimmerState();
             return;
         }
 
@@ -1010,8 +1606,8 @@ public partial class IslandWindow : Window
             ? _currentVisualBoundsDip
             : ResolveTargetPlacementForSpec(previousSpec, _floatingProgress).VisualRectDip;
 
-        var targetSpec = ConcaveNotchGeometryBuilder.GetSpecForState(nextState);
-        var isExpanding = targetSpec.WidthDip >= previousSpec.WidthDip && targetSpec.HeightDip >= previousSpec.HeightDip;
+        var targetSpec = GetSpecForCurrentPlacement(nextState);
+        var isExpanding = (targetSpec.WidthDip * targetSpec.HeightDip) >= (previousSpec.WidthDip * previousSpec.HeightDip);
         _currentVisualSpec = targetSpec;
 
         if (_hwnd != 0)
@@ -1019,6 +1615,8 @@ public partial class IslandWindow : Window
             _overlayWindowAdapter.ShowOverlay(_hwnd);
         }
 
+        ApplyOrientationAwareShellChrome(nextState);
+        NotifyOrientationAwareContent();
         UpdateLayerVisibility(nextState);
 
         // Update bottom-edge companion slim bar cleanly for target shell state
@@ -1034,6 +1632,7 @@ public partial class IslandWindow : Window
         }
 
         _renderedState = nextState;
+        SyncAuroraShimmerState();
 
         var targetPlacement = ResolveTargetPlacementForSpec(targetSpec, _floatingProgress);
 
@@ -1063,7 +1662,7 @@ public partial class IslandWindow : Window
 
     private void TransitionStyleAndPosition(bool immediate)
     {
-        var targetFloating = _islandStyle == IslandStyle.FloatingPill ? 1.0 : 0.0;
+        var targetFloating = !IsSideEdgeDock && _islandStyle is IslandStyle.FloatingPill or IslandStyle.EdgeDock ? 1.0 : 0.0;
         var targetTopOffset = IslandPositionMath.ResolveEffectiveTopOffsetDip(_islandStyle, _persistedFloatingTopOffsetDip);
 
         if (immediate || _powerAndMotionMonitor.IsReducedMotionEnabled)
@@ -1088,6 +1687,12 @@ public partial class IslandWindow : Window
             _styleMorphTarget = targetFloating;
             _styleMorphStartTimestamp = Stopwatch.GetTimestamp();
             _styleMorphActive = true;
+        }
+        else
+        {
+            _styleMorphActive = false;
+            _floatingProgress = targetFloating;
+            _styleMorphTarget = targetFloating;
         }
 
         StartPositionGlide(_persistedOffsetXDip, targetTopOffset, StyleMorphDurationMs, immediate: false);
@@ -1143,7 +1748,8 @@ public partial class IslandWindow : Window
             targetBlur = 16.0;
             targetDepth = 5.0;
         }
-        else if (_islandStyle == IslandStyle.FloatingPill || _floatingProgress > 0.05)
+        else if (_islandStyle == IslandStyle.FloatingPill
+                 || (_styleMorphActive ? _styleMorphTarget > 0.05 : _floatingProgress > 0.05))
         {
             targetScale = _isPointerHoveringSurface ? FloatingHoverLiftScale : 1.0;
             targetShadowOpacity = _isPointerHoveringSurface ? FloatingHoverShadowOpacity : FloatingRestingShadowOpacity;
@@ -1178,6 +1784,11 @@ public partial class IslandWindow : Window
         if (Math.Abs(_currentLiftScale - targetScale) <= 0.0005
             && Math.Abs(_currentShadowOpacity - targetShadowOpacity) <= 0.002)
         {
+            _liftAnimActive = false;
+            _liftTargetScale = targetScale;
+            _liftTargetShadowOpacity = targetShadowOpacity;
+            _liftTargetShadowBlur = targetBlur;
+            _liftTargetShadowDepth = targetDepth;
             return;
         }
 
@@ -1204,11 +1815,15 @@ public partial class IslandWindow : Window
         _isCompanionAnimatingExit = false;
         _isCompanionRenderedVisible = true;
 
+        var isVertical = IsVerticalSideCapsule(IslandShellState.Active);
+        var scaleProp = isVertical ? ScaleTransform.ScaleXProperty : ScaleTransform.ScaleYProperty;
+        var currentScale = isVertical ? ActiveCompanionScaleTransform.ScaleX : ActiveCompanionScaleTransform.ScaleY;
         var currentlyVisible = ActiveCompanionHost.Visibility == Visibility.Visible && ActiveCompanionHost.Opacity > 0.01;
         var fromOpacity = currentlyVisible ? ActiveCompanionHost.Opacity : 0.0;
-        var fromScaleY = currentlyVisible ? ActiveCompanionScaleTransform.ScaleY : 0.2;
+        var fromScale = currentlyVisible ? currentScale : 0.2;
 
         ActiveCompanionHost.BeginAnimation(OpacityProperty, null);
+        ActiveCompanionScaleTransform.BeginAnimation(ScaleTransform.ScaleXProperty, null);
         ActiveCompanionScaleTransform.BeginAnimation(ScaleTransform.ScaleYProperty, null);
 
         ActiveCompanionHost.Visibility = Visibility.Visible;
@@ -1216,16 +1831,26 @@ public partial class IslandWindow : Window
         if (immediate)
         {
             ActiveCompanionHost.Opacity = 1.0;
+            ActiveCompanionScaleTransform.ScaleX = 1.0;
             ActiveCompanionScaleTransform.ScaleY = 1.0;
             return;
         }
 
         ActiveCompanionHost.Opacity = fromOpacity;
-        ActiveCompanionScaleTransform.ScaleY = fromScaleY;
+        if (isVertical)
+        {
+            ActiveCompanionScaleTransform.ScaleX = fromScale;
+            ActiveCompanionScaleTransform.ScaleY = 1.0;
+        }
+        else
+        {
+            ActiveCompanionScaleTransform.ScaleX = 1.0;
+            ActiveCompanionScaleTransform.ScaleY = fromScale;
+        }
 
         var duration = TimeSpan.FromMilliseconds(CompanionEnterDurationMs);
         var fadeAnim = new DoubleAnimation(fromOpacity, 1.0, duration) { EasingFunction = _cubicEaseOut };
-        var scaleAnim = new DoubleAnimation(fromScaleY, 1.0, duration) { EasingFunction = _cubicEaseOut };
+        var scaleAnim = new DoubleAnimation(fromScale, 1.0, duration) { EasingFunction = _cubicEaseOut };
 
         fadeAnim.Completed += (_, _) =>
         {
@@ -1235,13 +1860,15 @@ public partial class IslandWindow : Window
             }
 
             ActiveCompanionHost.BeginAnimation(OpacityProperty, null);
+            ActiveCompanionScaleTransform.BeginAnimation(ScaleTransform.ScaleXProperty, null);
             ActiveCompanionScaleTransform.BeginAnimation(ScaleTransform.ScaleYProperty, null);
             ActiveCompanionHost.Opacity = 1.0;
+            ActiveCompanionScaleTransform.ScaleX = 1.0;
             ActiveCompanionScaleTransform.ScaleY = 1.0;
         };
 
         ActiveCompanionHost.BeginAnimation(OpacityProperty, fadeAnim);
-        ActiveCompanionScaleTransform.BeginAnimation(ScaleTransform.ScaleYProperty, scaleAnim);
+        ActiveCompanionScaleTransform.BeginAnimation(scaleProp, scaleAnim);
     }
 
     private void AnimateCompanionExit(bool clearContentOnComplete, bool immediate)
@@ -1257,18 +1884,30 @@ public partial class IslandWindow : Window
 
         _isCompanionAnimatingExit = true;
 
+        var isVertical = IsVerticalSideCapsule(IslandShellState.Active);
+        var scaleProp = isVertical ? ScaleTransform.ScaleXProperty : ScaleTransform.ScaleYProperty;
         var fromOpacity = ActiveCompanionHost.Opacity;
-        var fromScaleY = ActiveCompanionScaleTransform.ScaleY;
+        var fromScale = isVertical ? ActiveCompanionScaleTransform.ScaleX : ActiveCompanionScaleTransform.ScaleY;
 
         ActiveCompanionHost.BeginAnimation(OpacityProperty, null);
+        ActiveCompanionScaleTransform.BeginAnimation(ScaleTransform.ScaleXProperty, null);
         ActiveCompanionScaleTransform.BeginAnimation(ScaleTransform.ScaleYProperty, null);
 
         ActiveCompanionHost.Opacity = fromOpacity;
-        ActiveCompanionScaleTransform.ScaleY = fromScaleY;
+        if (isVertical)
+        {
+            ActiveCompanionScaleTransform.ScaleX = fromScale;
+            ActiveCompanionScaleTransform.ScaleY = 1.0;
+        }
+        else
+        {
+            ActiveCompanionScaleTransform.ScaleX = 1.0;
+            ActiveCompanionScaleTransform.ScaleY = fromScale;
+        }
 
         var duration = TimeSpan.FromMilliseconds(CompanionExitDurationMs);
         var fadeAnim = new DoubleAnimation(fromOpacity, 0.0, duration) { EasingFunction = _cubicEaseOut };
-        var scaleAnim = new DoubleAnimation(fromScaleY, 0.2, duration) { EasingFunction = _cubicEaseOut };
+        var scaleAnim = new DoubleAnimation(fromScale, 0.2, duration) { EasingFunction = _cubicEaseOut };
 
         fadeAnim.Completed += (_, _) =>
         {
@@ -1281,7 +1920,7 @@ public partial class IslandWindow : Window
         };
 
         ActiveCompanionHost.BeginAnimation(OpacityProperty, fadeAnim);
-        ActiveCompanionScaleTransform.BeginAnimation(ScaleTransform.ScaleYProperty, scaleAnim);
+        ActiveCompanionScaleTransform.BeginAnimation(scaleProp, scaleAnim);
     }
 
     private void FinalizeCompanionExit(bool clearContent)
@@ -1290,11 +1929,14 @@ public partial class IslandWindow : Window
         _isCompanionRenderedVisible = false;
 
         ActiveCompanionHost.BeginAnimation(OpacityProperty, null);
+        ActiveCompanionScaleTransform.BeginAnimation(ScaleTransform.ScaleXProperty, null);
         ActiveCompanionScaleTransform.BeginAnimation(ScaleTransform.ScaleYProperty, null);
 
+        var isVertical = IsVerticalSideCapsule(IslandShellState.Active);
         ActiveCompanionHost.Visibility = Visibility.Collapsed;
         ActiveCompanionHost.Opacity = 0.0;
-        ActiveCompanionScaleTransform.ScaleY = 0.2;
+        ActiveCompanionScaleTransform.ScaleX = isVertical ? 0.2 : 1.0;
+        ActiveCompanionScaleTransform.ScaleY = isVertical ? 1.0 : 0.2;
 
         if (clearContent)
         {
@@ -1416,21 +2058,18 @@ public partial class IslandWindow : Window
         var targetPlacement = ResolveTargetPlacementForSpec(spec, _floatingProgress);
         _stateTargetVisualRect = targetPlacement.VisualRectDip;
 
-        var fromScaleX = Math.Clamp(_stateStartVisualRect.Width / Math.Max(1.0, _stateTargetVisualRect.Width), 0.25, 2.0);
-        var fromScaleY = Math.Clamp(_stateStartVisualRect.Height / Math.Max(1.0, _stateTargetVisualRect.Height), 0.25, 2.0);
+        var fromScaleX = Math.Clamp(_stateStartVisualRect.Width / Math.Max(1.0, _stateTargetVisualRect.Width), 0.05, 16.0);
+        var fromScaleY = Math.Clamp(_stateStartVisualRect.Height / Math.Max(1.0, _stateTargetVisualRect.Height), 0.05, 16.0);
         var scaleX = IslandPositionMath.Lerp(fromScaleX, 1.0, easedProgress);
         var scaleY = IslandPositionMath.Lerp(fromScaleY, 1.0, easedProgress);
 
-        MorphScaleTransform.CenterX = spec.WidthDip * 0.5;
-        MorphScaleTransform.CenterY = 0.0;
+        var (originX, originY) = GetMorphTransformOrigin();
+        MorphScaleTransform.CenterX = spec.WidthDip * originX;
+        MorphScaleTransform.CenterY = spec.HeightDip * originY;
         MorphScaleTransform.ScaleX = scaleX;
         MorphScaleTransform.ScaleY = scaleY;
 
-        var (earInset, _, _) = IslandPositionMath.GetVisualDimensions(
-            spec.WidthDip,
-            spec.HeightDip,
-            spec.EarRadiusDip,
-            _floatingProgress);
+        var (earInset, _, _) = GetCurrentVisualDimensions(spec, _floatingProgress);
 
         var windowW = spec.WidthDip + padding.Left + padding.Right;
         var windowH = spec.HeightDip + padding.Top + padding.Bottom;
@@ -1445,8 +2084,8 @@ public partial class IslandWindow : Window
             padding.Top,
             windowW,
             windowH,
-            transformOriginX: 0.5,
-            transformOriginY: 0.0,
+            transformOriginX: originX,
+            transformOriginY: originY,
             easedProgress);
 
         _currentVisualBoundsDip = new DipRect(
@@ -1468,21 +2107,63 @@ public partial class IslandWindow : Window
         var scale = IslandPositionMath.GetEffectiveDpiScale(_currentMonitor.DpiScale);
 
         IslandWorkAreaPlacement placement;
-        if (allowOverscrollDuringDrag)
+        if (_isSwallowed)
         {
-            var (_, visualW, visualH) = IslandPositionMath.GetVisualDimensions(
+            var swallowedEdge = ResolveSwallowedEdge();
+            var offsetAlongEdge = _islandStyle == IslandStyle.EdgeDock
+                || swallowedEdge is ScreenEdge.Top or ScreenEdge.Bottom
+                ? _liveOffsetXDip
+                : 0.0;
+            var visualRect = IslandPositionMath.CalculateEdgeDockedVisualRect(
+                workArea,
+                scale,
                 spec.WidthDip,
                 spec.HeightDip,
-                spec.EarRadiusDip,
-                _floatingProgress);
+                swallowedEdge,
+                offsetAlongEdge);
+            var windowRect = new DipRect(
+                visualRect.Left,
+                visualRect.Top,
+                spec.WidthDip,
+                spec.HeightDip);
+            placement = new IslandWorkAreaPlacement(
+                visualRect,
+                windowRect,
+                IslandPositionMath.DipRectToPixelRect(windowRect, scale),
+                _liveOffsetXDip,
+                0.0);
+        }
+        else if (allowOverscrollDuringDrag || (_isDragging && IsEffectiveEdgeDock))
+        {
+            var (insetLeft, visualW, visualH) = GetCurrentVisualDimensions(spec, _floatingProgress);
 
             var workLeftDip = workArea.Left / scale;
             var workTopDip = workArea.Top / scale;
-            var workCenterX = workLeftDip + (workArea.Width / scale) / 2.0;
+            var workWidthDip = workArea.Width / scale;
+            var workHeightDip = workArea.Height / scale;
+            var workCenterX = workLeftDip + workWidthDip / 2.0;
+            var workCenterY = workTopDip + workHeightDip / 2.0;
 
-            var visualLeft = workCenterX + _liveOffsetXDip - visualW / 2.0;
-            var visualTop = workTopDip + (_islandStyle == IslandStyle.DockedNotch ? 0.0 : _liveTopOffsetDip);
-            var insetLeft = spec.EarRadiusDip * _floatingProgress;
+            double visualLeft;
+            double visualTop;
+            if (IsSideEdgeDock)
+            {
+                visualLeft = _dockEdge == ScreenEdge.Left
+                    ? workLeftDip + _liveDragEdgePullDip
+                    : workLeftDip + workWidthDip - visualW - _liveDragEdgePullDip;
+                visualTop = workCenterY + _liveOffsetXDip - visualH / 2.0;
+            }
+            else if (IsEffectiveEdgeDock && _dockEdge == ScreenEdge.Bottom)
+            {
+                visualLeft = workCenterX + _liveOffsetXDip - visualW / 2.0;
+                visualTop = workTopDip + workHeightDip - visualH - _liveDragEdgePullDip;
+            }
+            else
+            {
+                visualLeft = workCenterX + _liveOffsetXDip - visualW / 2.0;
+                visualTop = workTopDip + (_islandStyle == IslandStyle.DockedNotch ? 0.0 : _liveTopOffsetDip);
+            }
+
             var windowRect = new DipRect(
                 visualLeft - insetLeft - padding.Left,
                 visualTop - padding.Top,
@@ -1493,7 +2174,12 @@ public partial class IslandWindow : Window
                 windowRect,
                 IslandPositionMath.DipRectToPixelRect(windowRect, scale),
                 _liveOffsetXDip,
-                _islandStyle == IslandStyle.DockedNotch ? 0.0 : _liveTopOffsetDip);
+                _liveTopOffsetDip);
+        }
+        else if (_islandStyle == IslandStyle.EdgeDock
+                 || (_islandStyle == IslandStyle.DockedNotch && _dockEdge != ScreenEdge.Top))
+        {
+            placement = BuildEdgeDockedPlacement(workArea, scale, spec, _floatingProgress, padding);
         }
         else
         {
@@ -1526,6 +2212,13 @@ public partial class IslandWindow : Window
     {
         var workArea = IslandPositionMath.GetEffectiveWorkArea(_currentMonitor);
         var padding = ResolveCurrentPadding(spec);
+
+        if (_islandStyle == IslandStyle.EdgeDock
+            || (_islandStyle == IslandStyle.DockedNotch && _dockEdge != ScreenEdge.Top))
+        {
+            return BuildEdgeDockedPlacement(workArea, _currentMonitor.DpiScale, spec, floatingProgress, padding);
+        }
+
         var extraBottom = GetExtraCompanionWorkAreaClearanceDip(spec);
 
         return IslandPositionMath.CalculatePlacement(
@@ -1544,43 +2237,134 @@ public partial class IslandWindow : Window
             extraBottom);
     }
 
+    private IslandWorkAreaPlacement BuildEdgeDockedPlacement(
+        MonitorBounds workAreaPx,
+        double dpiScale,
+        IslandVisualSpec spec,
+        double floatingProgress,
+        Thickness padding)
+    {
+        var scale = IslandPositionMath.GetEffectiveDpiScale(dpiScale);
+        var (insetLeft, visualW, visualH) = GetCurrentVisualDimensions(spec, floatingProgress);
+        var visualRect = IslandPositionMath.CalculateEdgeDockedVisualRect(
+            workAreaPx,
+            scale,
+            visualW,
+            visualH,
+            _dockEdge,
+            _liveOffsetXDip);
+
+        var windowRect = new DipRect(
+            visualRect.Left - insetLeft - padding.Left,
+            visualRect.Top - padding.Top,
+            spec.WidthDip + padding.Left + padding.Right,
+            spec.HeightDip + padding.Top + padding.Bottom);
+        var workLeftDip = workAreaPx.Left / scale;
+        var workTopDip = workAreaPx.Top / scale;
+        var workCenterX = workLeftDip + (workAreaPx.Width / scale) / 2.0;
+
+        return new IslandWorkAreaPlacement(
+            visualRect,
+            windowRect,
+            IslandPositionMath.DipRectToPixelRect(windowRect, scale),
+            (visualRect.Left + visualW / 2.0) - workCenterX,
+            visualRect.Top - workTopDip);
+    }
+
     private double GetExtraCompanionWorkAreaClearanceDip(IslandVisualSpec spec) => 0.0;
 
     private Thickness ResolveCurrentPadding(IslandVisualSpec spec)
     {
+        if (_isSwallowed)
+        {
+            return new Thickness(0);
+        }
+
         var needsShadowPad = _islandStyle == IslandStyle.FloatingPill
             || _floatingProgress > 0.001
             || _styleMorphActive
             || _isDragging
             || _currentShadowOpacity > 0.002
             || _liftAnimActive;
+        var needsGlowPad = _borderStyle == IslandBorderStyle.AuroraGlow;
 
-        var padLeft = needsShadowPad ? FloatingPadSideDip : 0.0;
-        var padTop = needsShadowPad ? FloatingPadTopDip : 0.0;
-        var padRight = needsShadowPad ? FloatingPadSideDip : 0.0;
-        var padBottom = needsShadowPad ? FloatingPadBottomDip : 0.0;
+        if (!needsShadowPad && !needsGlowPad)
+        {
+            return new Thickness(0);
+        }
+
+        var padLeft = needsGlowPad ? Math.Max(FloatingPadSideDip, GlowPadSideDip) : FloatingPadSideDip;
+        var padRight = needsGlowPad ? Math.Max(FloatingPadSideDip, GlowPadSideDip) : FloatingPadSideDip;
+        var padBottom = needsGlowPad
+            ? Math.Max(FloatingPadBottomDip, IsSideEdgeDock ? Math.Max(GlowPadBottomDip, SideEdgeGlowPadVerticalDip) : GlowPadBottomDip)
+            : FloatingPadBottomDip;
+        var padTop = (needsShadowPad || _dockEdge != ScreenEdge.Top)
+            ? (needsGlowPad
+                ? Math.Max(FloatingPadTopDip, IsSideEdgeDock ? Math.Max(GlowPadTopDip, SideEdgeGlowPadVerticalDip) : GlowPadTopDip)
+                : FloatingPadTopDip)
+            : 0.0;
 
         return new Thickness(padLeft, padTop, padRight, padBottom);
     }
 
     private void UpdateSurfaceGeometry(IslandVisualSpec spec)
     {
-        var geometry = ConcaveNotchGeometryBuilder.Build(spec, _floatingProgress);
+        var geometry = IsSideEdgeDock
+            ? ConcaveNotchGeometryBuilder.BuildSideEdge(spec, _dockEdge)
+            : ConcaveNotchGeometryBuilder.Build(spec, _floatingProgress);
         NotchSurfacePath.Data = geometry;
         IslandShadowPath.Data = geometry;
+        AuroraGlowPath.Data = geometry;
+        UpdateShadowAndGlowInteriorClip(spec, geometry);
+    }
+
+    private void UpdateShadowAndGlowInteriorClip(IslandVisualSpec spec, Geometry? capsuleGeometry)
+    {
+        if (capsuleGeometry is null)
+        {
+            IslandShadowHost.Clip = null;
+            AuroraGlowHost.Clip = null;
+            return;
+        }
+
+        var needsGlassClip = _surfaceStyle == SurfaceStyle.Glassmorphism;
+        var needsGlowClip = _borderStyle == IslandBorderStyle.AuroraGlow;
+        if (!needsGlassClip && !needsGlowClip)
+        {
+            IslandShadowHost.Clip = null;
+            AuroraGlowHost.Clip = null;
+            return;
+        }
+
+        var padLeft = Math.Max(FloatingPadSideDip, GlowPadSideDip) + 16.0;
+        var baseGlowTop = IsSideEdgeDock ? Math.Max(GlowPadTopDip, SideEdgeGlowPadVerticalDip) : GlowPadTopDip;
+        var baseGlowBottom = IsSideEdgeDock ? Math.Max(GlowPadBottomDip, SideEdgeGlowPadVerticalDip) : GlowPadBottomDip;
+        var padTop = Math.Max(FloatingPadTopDip, baseGlowTop) + 16.0;
+        var padBottom = Math.Max(FloatingPadBottomDip, baseGlowBottom) + 16.0;
+        var outerBounds = new RectangleGeometry(new Rect(
+            -padLeft,
+            -padTop,
+            spec.WidthDip + padLeft * 2.0,
+            spec.HeightDip + padTop + padBottom));
+        var outerHaloClip = new CombinedGeometry(GeometryCombineMode.Exclude, outerBounds, capsuleGeometry);
+        outerHaloClip.Freeze();
+
+        IslandShadowHost.Clip = needsGlassClip ? outerHaloClip : null;
+        AuroraGlowHost.Clip = needsGlowClip ? outerHaloClip : null;
     }
 
     private void UpdateShadowAndScaleVisuals()
     {
-        MorphScaleTransform.CenterX = _currentVisualSpec.WidthDip * 0.5;
-        MorphScaleTransform.CenterY = 0.0;
+        var (originX, originY) = GetMorphTransformOrigin();
+        MorphScaleTransform.CenterX = _currentVisualSpec.WidthDip * originX;
+        MorphScaleTransform.CenterY = _currentVisualSpec.HeightDip * originY;
 
         LiftScaleTransform.CenterX = _currentVisualSpec.WidthDip * 0.5;
         LiftScaleTransform.CenterY = _currentVisualSpec.HeightDip * 0.5;
         LiftScaleTransform.ScaleX = _currentLiftScale;
         LiftScaleTransform.ScaleY = _currentLiftScale;
 
-        if (_currentShadowOpacity <= 0.002 && !_liftAnimActive && !_styleMorphActive && !_isDragging && _islandStyle == IslandStyle.DockedNotch)
+        if (_currentShadowOpacity <= 0.002 && !_liftAnimActive && !_styleMorphActive && !_isDragging && (_islandStyle == IslandStyle.DockedNotch || IsSideEdgeDock))
         {
             IslandShadowPath.Effect = null;
             IslandShadowPath.Visibility = Visibility.Collapsed;
@@ -1642,6 +2426,11 @@ public partial class IslandWindow : Window
             RootContainer.Width = spec.WidthDip;
         }
 
+        if (Math.Abs(RootContainer.Height - spec.HeightDip) > 0.01)
+        {
+            RootContainer.Height = spec.HeightDip;
+        }
+
         if (Math.Abs(MainIslandSurfaceHost.Width - spec.WidthDip) > 0.01)
         {
             MainIslandSurfaceHost.Width = spec.WidthDip;
@@ -1685,38 +2474,139 @@ public partial class IslandWindow : Window
         var surfaceBrushKey = state is IslandShellState.Expanded or IslandShellState.Notification
             ? "SurfaceExpanded"
             : "SurfaceCollapsed";
-        NotchSurfacePath.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, surfaceBrushKey);
         IslandShadowPath.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, surfaceBrushKey);
+        ApplySurfaceStyleTheme(state);
     }
 
-    private void ApplySurfaceStyleTheme()
+    private void ApplySurfaceStyleTheme(IslandShellState? explicitState = null)
     {
+        var state = explicitState ?? _renderedState;
         if (_surfaceStyle == SurfaceStyle.Glassmorphism)
         {
-            var glassBrush = TryFindResource("SurfaceGlassmorphism") as Brush;
-            var glassBorder = TryFindResource("BorderGlassmorphism") as Brush;
-            if (glassBrush is not null)
-            {
-                NotchSurfacePath.Fill = glassBrush;
-            }
-            if (glassBorder is not null)
-            {
-                NotchSurfacePath.Stroke = glassBorder;
-            }
+            NotchSurfacePath.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "SurfaceGlassmorphism");
         }
         else
         {
-            var solidBrush = TryFindResource("SurfaceCollapsed") as Brush;
-            var solidBorder = TryFindResource("BorderHairline") as Brush;
-            if (solidBrush is not null)
-            {
-                NotchSurfacePath.Fill = solidBrush;
-            }
-            if (solidBorder is not null)
-            {
-                NotchSurfacePath.Stroke = solidBorder;
-            }
+            var surfaceBrushKey = state is IslandShellState.Expanded or IslandShellState.Notification
+                ? "SurfaceExpanded"
+                : "SurfaceCollapsed";
+            NotchSurfacePath.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, surfaceBrushKey);
         }
+
+        switch (_borderStyle)
+        {
+            case IslandBorderStyle.ThinMono:
+                AuroraGlowHost.Visibility = Visibility.Collapsed;
+                StopAuroraShimmer();
+                NotchSurfacePath.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, "BorderThinMono");
+                NotchSurfacePath.SetResourceReference(System.Windows.Shapes.Shape.StrokeThicknessProperty, "BorderThinMonoStrokeThickness");
+                break;
+
+            case IslandBorderStyle.AuroraGlow:
+                EnsureAuroraVisualResources();
+                NotchSurfacePath.Stroke = _auroraBorderBrush;
+                AuroraGlowPath.Stroke = _auroraBorderBrush;
+                NotchSurfacePath.SetResourceReference(System.Windows.Shapes.Shape.StrokeThicknessProperty, "BorderAuroraGlowStrokeThickness");
+                AuroraGlowHost.Visibility = Visibility.Visible;
+                SyncAuroraShimmerState();
+                break;
+
+            case IslandBorderStyle.Classic:
+            default:
+                AuroraGlowHost.Visibility = Visibility.Collapsed;
+                StopAuroraShimmer();
+                NotchSurfacePath.SetResourceReference(
+                    System.Windows.Shapes.Shape.StrokeProperty,
+                    _surfaceStyle == SurfaceStyle.Glassmorphism ? "BorderGlassmorphism" : "BorderHairline");
+                NotchSurfacePath.SetResourceReference(System.Windows.Shapes.Shape.StrokeThicknessProperty, "BorderClassicStrokeThickness");
+                break;
+        }
+
+        UpdateShadowAndGlowInteriorClip(_currentVisualSpec, NotchSurfacePath.Data);
+
+        if (ActiveCustomContentPresenter.Content is IIslandBorderStyleAware compactBorderAware)
+        {
+            compactBorderAware.SetIslandBorderStyle(_borderStyle);
+        }
+
+        WidgetHostControl.SetIslandBorderStyle(_borderStyle);
+    }
+
+    private void EnsureAuroraVisualResources()
+    {
+        if (_auroraBorderBrush is null)
+        {
+            _auroraGradientRotateTransform = new RotateTransform(0.0, 0.5, 0.5);
+            _auroraBorderBrush = new LinearGradientBrush
+            {
+                StartPoint = new Point(0, 0),
+                EndPoint = new Point(1, 1),
+                RelativeTransform = _auroraGradientRotateTransform
+            };
+            _auroraBorderBrush.GradientStops.Add(new GradientStop(ResolveTokenColor("AuroraGlowTealColor", Colors.MediumTurquoise), 0.0));
+            _auroraBorderBrush.GradientStops.Add(new GradientStop(ResolveTokenColor("AuroraGlowCyanColor", Colors.Cyan), 0.25));
+            _auroraBorderBrush.GradientStops.Add(new GradientStop(ResolveTokenColor("AuroraGlowBlueColor", Colors.DodgerBlue), 0.50));
+            _auroraBorderBrush.GradientStops.Add(new GradientStop(ResolveTokenColor("AuroraGlowMagentaColor", Colors.Magenta), 0.75));
+            _auroraBorderBrush.GradientStops.Add(new GradientStop(ResolveTokenColor("AuroraGlowAmberColor", Colors.Orange), 1.0));
+        }
+
+        if (_auroraBlurEffect is null)
+        {
+            var blurRadius = TryFindResource("AuroraAmbientGlowBlurRadius") is double r && double.IsFinite(r)
+                ? r
+                : 10.0;
+            _auroraBlurEffect = new BlurEffect
+            {
+                Radius = blurRadius,
+                KernelType = KernelType.Gaussian
+            };
+        }
+
+        if (!ReferenceEquals(AuroraGlowPath.Effect, _auroraBlurEffect))
+        {
+            AuroraGlowPath.Effect = _auroraBlurEffect;
+        }
+    }
+
+    private Color ResolveTokenColor(string resourceKey, Color fallback) =>
+        TryFindResource(resourceKey) is Color tokenColor ? tokenColor : fallback;
+
+    private void SyncAuroraShimmerState()
+    {
+        var shouldRun = _borderStyle == IslandBorderStyle.AuroraGlow
+            && !_powerAndMotionMonitor.IsReducedMotionEnabled
+            && !_isSwallowed
+            && _renderedState is not (IslandShellState.Fullscreen or IslandShellState.Suspended);
+
+        if (!shouldRun)
+        {
+            StopAuroraShimmer();
+            return;
+        }
+
+        EnsureAuroraVisualResources();
+        if (_auroraGradientRotateTransform is null || _isAuroraShimmerActive)
+        {
+            return;
+        }
+
+        var anim = new DoubleAnimation(0.0, 360.0, TimeSpan.FromSeconds(AuroraShimmerDurationSeconds))
+        {
+            RepeatBehavior = RepeatBehavior.Forever
+        };
+        _auroraGradientRotateTransform.BeginAnimation(RotateTransform.AngleProperty, anim);
+        _isAuroraShimmerActive = true;
+    }
+
+    private void StopAuroraShimmer()
+    {
+        if (_auroraGradientRotateTransform is not null)
+        {
+            _auroraGradientRotateTransform.BeginAnimation(RotateTransform.AngleProperty, null);
+            _auroraGradientRotateTransform.Angle = 0.0;
+        }
+
+        _isAuroraShimmerActive = false;
     }
     private void UpdateCollapsedOverlayVisibility(IslandShellState state)
     {
@@ -1784,6 +2674,7 @@ public partial class IslandWindow : Window
     private void OnWindowMouseLeave(object sender, MouseEventArgs e)
     {
         _hoverExpandTimer.Stop();
+        _suppressHoverExpandUntilTickMs = 0;
         UpdatePointerSurfaceHoverState(overSurface: false);
 
         if (_isDragging)
@@ -1802,7 +2693,7 @@ public partial class IslandWindow : Window
 
     private void UpdatePointerSurfaceHoverState(bool overSurface)
     {
-        if (!overSurface)
+        if (!overSurface || _isSwallowed)
         {
             _hoverExpandTimer.Stop();
             SetPointerHoveringSurface(false);
@@ -1825,7 +2716,10 @@ public partial class IslandWindow : Window
             _eventDispatcher?.Publish(new IslandCollapsedHoveredEvent(DateTimeOffset.UtcNow));
         }
 
-        if (newlyEntered && _expandOnHover && _stateManager.CurrentState is IslandShellState.Collapsed or IslandShellState.Active)
+        if (newlyEntered
+            && _expandOnHover
+            && Environment.TickCount64 >= _suppressHoverExpandUntilTickMs
+            && _stateManager.CurrentState is IslandShellState.Collapsed or IslandShellState.Active)
         {
             _hoverExpandTimer.Stop();
             _hoverExpandTimer.Interval = TimeSpan.FromMilliseconds(_hoverExpandDelayMs);
@@ -1847,6 +2741,12 @@ public partial class IslandWindow : Window
     private void OnWindowPreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
         _dragHandledClickSuppression = false;
+        if (_isSwallowed)
+        {
+            return;
+        }
+
+        _suppressNextWindowMouseLeftButtonUp = false;
         if (e.ChangedButton != MouseButton.Left
             || _lockIslandPosition
             || _isClickThroughActive
@@ -1874,6 +2774,7 @@ public partial class IslandWindow : Window
         _dragStartTopOffsetDip = _islandStyle == IslandStyle.FloatingPill
             ? _liveTopOffsetDip
             : 0.0;
+        _liveDragEdgePullDip = 0.0;
 
         if (_renderedState is IslandShellState.Collapsed or IslandShellState.Active)
         {
@@ -1883,7 +2784,7 @@ public partial class IslandWindow : Window
 
     private void OnWindowPreviewMouseMove(object sender, MouseEventArgs e)
     {
-        if (!_dragArmed)
+        if (_isSwallowed || !_dragArmed)
         {
             return;
         }
@@ -1950,11 +2851,7 @@ public partial class IslandWindow : Window
 
         var workArea = IslandPositionMath.GetEffectiveWorkArea(_currentMonitor);
         var scale = IslandPositionMath.GetEffectiveDpiScale(_currentMonitor.DpiScale);
-        var (_, visualW, visualH) = IslandPositionMath.GetVisualDimensions(
-            _currentVisualSpec.WidthDip,
-            _currentVisualSpec.HeightDip,
-            _currentVisualSpec.EarRadiusDip,
-            _floatingProgress);
+        var (_, visualW, visualH) = GetCurrentVisualDimensions(_currentVisualSpec, _floatingProgress);
 
         var workWidthDip = Math.Max(visualW, workArea.Width / scale);
         var workHeightDip = Math.Max(visualH, workArea.Height / scale);
@@ -1962,25 +2859,53 @@ public partial class IslandWindow : Window
 
         var maxOffsetX = Math.Max(0.0, (workWidthDip - visualW) * 0.5);
         var minOffsetX = -maxOffsetX;
-        var rawOffsetX = _dragStartOffsetXDip + dxDip;
-        _liveOffsetXDip = ApplySoftEdgeClamp(rawOffsetX, minOffsetX, maxOffsetX);
 
-        if (_islandStyle == IslandStyle.FloatingPill)
+        if (IsSideEdgeDock)
         {
-            var maxTop = Math.Max(0.0, workHeightDip - visualH - extraBottom);
-            var rawTop = _dragStartTopOffsetDip + dyDip;
-            _liveTopOffsetDip = ApplySoftEdgeClamp(rawTop, 0.0, maxTop);
+            var maxOffsetY = Math.Max(0.0, (workHeightDip - visualH) * 0.5);
+            _liveOffsetXDip = ApplySoftEdgeClamp(_dragStartOffsetXDip + dyDip, -maxOffsetY, maxOffsetY);
+
+            var rawPull = _dockEdge == ScreenEdge.Left ? dxDip : -dxDip;
+            var maxPull = Math.Max(0.0, workWidthDip - visualW);
+            _liveDragEdgePullDip = rawPull > 0.0
+                ? ApplySoftEdgeClamp(rawPull, 0.0, maxPull)
+                : 0.0;
+            _liveTopOffsetDip = 0.0;
+        }
+        else if (IsEffectiveEdgeDock && _dockEdge == ScreenEdge.Bottom)
+        {
+            _liveOffsetXDip = ApplySoftEdgeClamp(_dragStartOffsetXDip + dxDip, minOffsetX, maxOffsetX);
+            var rawPull = -dyDip;
+            var maxPull = Math.Max(0.0, workHeightDip - visualH);
+            _liveDragEdgePullDip = rawPull > 0.0
+                ? ApplySoftEdgeClamp(rawPull, 0.0, maxPull)
+                : 0.0;
+            _liveTopOffsetDip = 0.0;
         }
         else
         {
-            // In DockedNotch, allow pulling down past threshold to trigger detachment
-            if (dyDip > 0.0)
+            var rawOffsetX = _dragStartOffsetXDip + dxDip;
+            _liveOffsetXDip = ApplySoftEdgeClamp(rawOffsetX, minOffsetX, maxOffsetX);
+            _liveDragEdgePullDip = 0.0;
+
+            if (_islandStyle == IslandStyle.FloatingPill)
             {
-                _liveTopOffsetDip = ApplySoftEdgeClamp(dyDip, 0.0, workHeightDip - visualH);
+                var maxTop = Math.Max(0.0, workHeightDip - visualH - extraBottom);
+                var rawTop = _dragStartTopOffsetDip + dyDip;
+                _liveTopOffsetDip = ApplySoftEdgeClamp(rawTop, 0.0, maxTop);
             }
             else
             {
-                _liveTopOffsetDip = 0.0;
+                // In DockedNotch / Top EdgeDock, allow pulling down past threshold to trigger detachment
+                if (dyDip > 0.0)
+                {
+                    _liveTopOffsetDip = ApplySoftEdgeClamp(dyDip, 0.0, workHeightDip - visualH);
+                    _liveDragEdgePullDip = _liveTopOffsetDip;
+                }
+                else
+                {
+                    _liveTopOffsetDip = 0.0;
+                }
             }
         }
 
@@ -2046,50 +2971,152 @@ public partial class IslandWindow : Window
         }
 
         var workArea = IslandPositionMath.GetEffectiveWorkArea(_currentMonitor);
+        var scale = IslandPositionMath.GetEffectiveDpiScale(_currentMonitor.DpiScale);
         var extraBottom = GetExtraCompanionWorkAreaClearanceDip(_currentVisualSpec);
-        IslandStyle? switchedStyle = null;
+        var (_, visualW, visualH) = GetCurrentVisualDimensions(_currentVisualSpec, _floatingProgress);
+        var workLeftDip = workArea.Left / scale;
+        var workTopDip = workArea.Top / scale;
+        var workWidthDip = workArea.Width / scale;
+        var workCenterX = workLeftDip + workWidthDip * 0.5;
+        var liveVisualRect = _currentVisualBoundsDip.Width > 0 && _currentVisualBoundsDip.Height > 0
+            ? _currentVisualBoundsDip
+            : ResolveTargetPlacementForSpec(_currentVisualSpec, _floatingProgress).VisualRectDip;
 
-        // Pull-to-detach check: If in DockedNotch and pulled down past threshold -> morph to FloatingPill
-        if (_islandStyle == IslandStyle.DockedNotch && IslandPositionMath.ShouldDetachFromDock(_islandStyle, _liveTopOffsetDip))
+        IslandStyle? switchedStyle = null;
+        ScreenEdge? switchedDockEdge = null;
+        var edgePullDistance = _liveDragEdgePullDip;
+        _liveDragEdgePullDip = 0.0;
+
+        // Pull-to-detach check: DockedNotch or EdgeDock pulled past detach threshold -> FloatingPill
+        if (_islandStyle is IslandStyle.DockedNotch or IslandStyle.EdgeDock
+            && IslandPositionMath.ShouldDetachFromDock(_islandStyle, edgePullDistance))
         {
+            var previousEdge = _dockEdge;
+            var wasTopDockedNotch = _islandStyle == IslandStyle.DockedNotch && previousEdge == ScreenEdge.Top;
             _islandStyle = IslandStyle.FloatingPill;
             switchedStyle = IslandStyle.FloatingPill;
+            _currentVisualSpec = GetSpecForCurrentPlacement(_renderedState);
+            (_, visualW, visualH) = IslandPositionMath.GetVisualDimensions(
+                _currentVisualSpec.WidthDip,
+                _currentVisualSpec.HeightDip,
+                _currentVisualSpec.EarRadiusDip,
+                1.0);
+
+            if (!wasTopDockedNotch)
+            {
+                var detachedLeft = previousEdge == ScreenEdge.Right
+                    ? liveVisualRect.Right - visualW
+                    : liveVisualRect.Left;
+                var detachedTop = previousEdge is ScreenEdge.Left or ScreenEdge.Right
+                    ? liveVisualRect.Top + (liveVisualRect.Height - visualH) * 0.5
+                    : liveVisualRect.Top;
+                _liveOffsetXDip = (detachedLeft + visualW * 0.5) - workCenterX;
+                _liveTopOffsetDip = Math.Max(0.0, detachedTop - workTopDip);
+            }
+
             _persistedFloatingTopOffsetDip = _liveTopOffsetDip;
-            TransitionStyleAndPosition(immediate: reducedMotion);
+            UpdateSwallowedBumpPlacement();
+            ApplyOrientationAwareShellChrome(_renderedState);
+            NotifyOrientationAwareContent();
         }
-        // Push-to-dock check: If in FloatingPill and pushed near top edge (or snap distance) -> snap to DockedNotch
-        else if (_islandStyle == IslandStyle.FloatingPill && IslandPositionMath.ShouldSnapToEdge(_islandStyle, _liveTopOffsetDip))
+        // Push-to-dock check: FloatingPill pushed near Top, Left, or Right monitor edge -> snap cleanly
+        else if (_islandStyle == IslandStyle.FloatingPill
+            && IslandPositionMath.ResolveFloatingSnapEdge(workArea, _currentMonitor.DpiScale, liveVisualRect) is { } snapEdge)
         {
-            _islandStyle = IslandStyle.DockedNotch;
-            switchedStyle = IslandStyle.DockedNotch;
-            _persistedFloatingTopOffsetDip = null;
-            _liveTopOffsetDip = 0.0;
-            TransitionStyleAndPosition(immediate: reducedMotion);
+            if (snapEdge == ScreenEdge.Top)
+            {
+                _islandStyle = IslandStyle.DockedNotch;
+                switchedStyle = IslandStyle.DockedNotch;
+                if (_dockEdge != ScreenEdge.Top)
+                {
+                    _dockEdge = ScreenEdge.Top;
+                    switchedDockEdge = ScreenEdge.Top;
+                }
+
+                _currentVisualSpec = GetSpecForCurrentPlacement(_renderedState);
+                (_, visualW, visualH) = IslandPositionMath.GetVisualDimensions(
+                    _currentVisualSpec.WidthDip,
+                    _currentVisualSpec.HeightDip,
+                    _currentVisualSpec.EarRadiusDip,
+                    0.0);
+
+                _persistedFloatingTopOffsetDip = null;
+                _liveTopOffsetDip = 0.0;
+            }
+            else
+            {
+                _islandStyle = IslandStyle.EdgeDock;
+                switchedStyle = IslandStyle.EdgeDock;
+                if (_dockEdge != snapEdge)
+                {
+                    _dockEdge = snapEdge;
+                    switchedDockEdge = snapEdge;
+                }
+
+                _currentVisualSpec = GetSpecForCurrentPlacement(_renderedState);
+                (_, visualW, visualH) = GetCurrentVisualDimensions(_currentVisualSpec, 0.0);
+
+                _persistedFloatingTopOffsetDip = null;
+                _liveTopOffsetDip = 0.0;
+                _liveOffsetXDip = IslandPositionMath.CalculateEdgeDockOffsetForVisualRect(
+                    workArea,
+                    _currentMonitor.DpiScale,
+                    liveVisualRect,
+                    snapEdge);
+            }
+
+            UpdateSwallowedBumpPlacement();
+            ApplyOrientationAwareShellChrome(_renderedState);
+            NotifyOrientationAwareContent();
         }
 
-        var (resolvedOffsetX, resolvedFloatingTop, _) = IslandPositionMath.ResolveDropTarget(
-            workArea,
-            _currentMonitor.DpiScale,
-            _currentVisualSpec.WidthDip,
-            _currentVisualSpec.HeightDip,
-            _currentVisualSpec.EarRadiusDip,
-            _islandStyle,
-            _liveOffsetXDip,
-            _liveTopOffsetDip,
-            extraBottom);
+        double resolvedOffsetX;
+        double? resolvedFloatingTop;
+        if (IsEffectiveEdgeDock)
+        {
+            resolvedOffsetX = IslandPositionMath.ResolveEdgeDockDropOffset(
+                workArea,
+                _currentMonitor.DpiScale,
+                visualW,
+                visualH,
+                _dockEdge,
+                _liveOffsetXDip);
+            resolvedFloatingTop = null;
+        }
+        else
+        {
+            (resolvedOffsetX, resolvedFloatingTop, _) = IslandPositionMath.ResolveDropTarget(
+                workArea,
+                _currentMonitor.DpiScale,
+                _currentVisualSpec.WidthDip,
+                _currentVisualSpec.HeightDip,
+                _currentVisualSpec.EarRadiusDip,
+                _islandStyle,
+                _liveOffsetXDip,
+                _liveTopOffsetDip,
+                extraBottom);
+        }
 
         _persistedOffsetXDip = resolvedOffsetX;
-        if (_islandStyle == IslandStyle.FloatingPill)
-        {
-            _persistedFloatingTopOffsetDip = resolvedFloatingTop;
-        }
+        _persistedFloatingTopOffsetDip = _islandStyle == IslandStyle.FloatingPill ? resolvedFloatingTop : null;
 
-        var targetTop = IslandPositionMath.ResolveEffectiveTopOffsetDip(_islandStyle, _persistedFloatingTopOffsetDip);
-        StartPositionGlide(resolvedOffsetX, targetTop, PositionGlideDurationMs, immediate: reducedMotion);
+        if (switchedStyle is not null || switchedDockEdge is not null)
+        {
+            TransitionStyleAndPosition(immediate: reducedMotion);
+        }
+        else
+        {
+            var targetTop = IslandPositionMath.ResolveEffectiveTopOffsetDip(_islandStyle, _persistedFloatingTopOffsetDip);
+            StartPositionGlide(resolvedOffsetX, targetTop, PositionGlideDurationMs, immediate: reducedMotion);
+        }
 
         PositionCommitted?.Invoke(
             this,
-            new IslandPositionCommittedEventArgs(_persistedOffsetXDip, _persistedFloatingTopOffsetDip, switchedStyle));
+            new IslandPositionCommittedEventArgs(
+                _persistedOffsetXDip,
+                _persistedFloatingTopOffsetDip,
+                switchedStyle,
+                switchedDockEdge));
     }
 
     private Point SampleCursorScreenPosition(Point windowDipPoint)
@@ -2112,6 +3139,11 @@ public partial class IslandWindow : Window
             return false;
         }
 
+        if (_isSwallowed)
+        {
+            return HitTestInteractiveSurfaceDip(windowDipPoint);
+        }
+
         if (HitTestInteractiveSurfaceDip(windowDipPoint))
         {
             return true;
@@ -2120,11 +3152,7 @@ public partial class IslandWindow : Window
         // Fallback before first Measure/Arrange render completes
         var xInMain = windowDipPoint.X - _currentPadLeftDip;
         var yInMain = windowDipPoint.Y - _currentPadTopDip;
-        var (inset, visualW, visualH) = IslandPositionMath.GetVisualDimensions(
-            _currentVisualSpec.WidthDip,
-            _currentVisualSpec.HeightDip,
-            _currentVisualSpec.EarRadiusDip,
-            _floatingProgress);
+        var (inset, visualW, visualH) = GetCurrentVisualDimensions(_currentVisualSpec, _floatingProgress);
         return xInMain >= inset && xInMain <= inset + visualW && yInMain >= 0 && yInMain <= visualH;
     }
 
@@ -2153,8 +3181,15 @@ public partial class IslandWindow : Window
 
     private void OnWindowMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
-        if (_isClickThroughActive)
+        if (_isClickThroughActive || _isSwallowed)
         {
+            return;
+        }
+
+        if (_suppressNextWindowMouseLeftButtonUp)
+        {
+            _suppressNextWindowMouseLeftButtonUp = false;
+            e.Handled = true;
             return;
         }
 
@@ -2327,7 +3362,11 @@ public partial class IslandWindow : Window
     private void OnHoverExpandTimerTick(object? sender, EventArgs e)
     {
         _hoverExpandTimer.Stop();
-        if (_isClickThroughActive || _isDragging || (Keyboard.Modifiers & ModifierKeys.Alt) != 0)
+        if (_isSwallowed
+            || _isClickThroughActive
+            || _isDragging
+            || Environment.TickCount64 < _suppressHoverExpandUntilTickMs
+            || (Keyboard.Modifiers & ModifierKeys.Alt) != 0)
         {
             return;
         }

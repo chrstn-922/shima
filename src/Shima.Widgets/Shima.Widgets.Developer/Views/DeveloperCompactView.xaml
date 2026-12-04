@@ -17,17 +17,32 @@
                         <Border x:Name="PART_Track"
                                 Height="4"
                                 Background="{TemplateBinding Background}"
-                                CornerRadius="2">
+                                CornerRadius="2"
+                                ClipToBounds="True">
                             <Border x:Name="PART_Indicator"
                                     HorizontalAlignment="Left"
                                     Height="4"
                                     Background="{TemplateBinding Foreground}"
                                     CornerRadius="2" />
                         </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="Orientation" Value="Vertical">
+                                <Setter TargetName="PART_Track" Property="Height" Value="Auto" />
+                                <Setter TargetName="PART_Track" Property="Width" Value="4" />
+                                <Setter TargetName="PART_Indicator" Property="Height" Value="Auto" />
+                                <Setter TargetName="PART_Indicator" Property="Width" Value="4" />
+                                <Setter TargetName="PART_Indicator" Property="HorizontalAlignment" Value="Stretch" />
+                                <Setter TargetName="PART_Indicator" Property="VerticalAlignment" Value="Bottom" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
             <Style.Triggers>
+                <Trigger Property="Orientation" Value="Vertical">
+                    <Setter Property="Width" Value="4" />
+                    <Setter Property="Height" Value="58" />
+                </Trigger>
                 <DataTrigger Binding="{Binding BarVisualState}" Value="{x:Static dev:DeveloperBarVisualState.Working}">
                     <Setter Property="Foreground" Value="{DynamicResource AgentStatusWorkingBrush}" />
                 </DataTrigger>
@@ -44,22 +59,31 @@
         </Style>
     </UserControl.Resources>
 
-    <Grid VerticalAlignment="Center">
+    <Grid VerticalAlignment="Center" HorizontalAlignment="Stretch">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="Auto" />
-            <ColumnDefinition Width="10" />
+            <ColumnDefinition x:Name="SpacerColumn" Width="10" />
             <ColumnDefinition Width="*" />
         </Grid.ColumnDefinitions>
 
-        <TextBlock Grid.Column="0"
+        <TextBlock x:Name="AgentLabelText"
+                   Grid.Row="0"
+                   Grid.Column="0"
                    Text="Agent"
                    VerticalAlignment="Center"
+                   HorizontalAlignment="Center"
                    FontFamily="{DynamicResource ShimaFontFamily}"
                    FontSize="11"
                    FontWeight="Medium"
                    Foreground="{DynamicResource TextMuted}" />
 
-        <ProgressBar Grid.Column="2"
+        <ProgressBar x:Name="CompactProgressBar"
+                     Grid.Row="0"
+                     Grid.Column="2"
                      Style="{StaticResource CompactAgentBarStyle}"
                      Value="{Binding BarFillPercent, Mode=OneWay}"
                      VerticalAlignment="Center" />

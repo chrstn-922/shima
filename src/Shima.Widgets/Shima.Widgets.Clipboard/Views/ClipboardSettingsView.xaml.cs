@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 
 namespace Shima.Widgets.Clipboard.Views;
 
@@ -16,25 +17,48 @@ public partial class ClipboardSettingsView : UserControl
         _isLoading = true;
         InitializeComponent();
         _isLoading = false;
-        _viewModel.SettingsChanged += (_, _) =>
+        SyncFromViewModel();
+
+        Loaded += OnLoaded;
+        Unloaded += OnUnloaded;
+    }
+
+    private void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        _viewModel.SettingsChanged -= OnViewModelSettingsChanged;
+        _viewModel.SettingsChanged += OnViewModelSettingsChanged;
+        SyncFromViewModel();
+    }
+
+    private void OnUnloaded(object sender, RoutedEventArgs e)
+    {
+        _viewModel.SettingsChanged -= OnViewModelSettingsChanged;
+    }
+
+    private void OnViewModelSettingsChanged(object? sender, EventArgs e) => SyncFromViewModel();
+
+    private void SyncFromViewModel()
+    {
+        if (!Dispatcher.CheckAccess())
         {
-            void Apply()
+            if (!Dispatcher.HasShutdownStarted && !Dispatcher.HasShutdownFinished)
             {
-                _isLoading = true;
-                CaptureImagesCheck.IsChecked = _viewModel.CaptureImages;
-                PauseClipboardCheck.IsChecked = _viewModel.IsPaused;
-                _isLoading = false;
+                Dispatcher.BeginInvoke(SyncFromViewModel);
             }
 
-            if (Dispatcher.CheckAccess())
-            {
-                Apply();
-            }
-            else
-            {
-                Dispatcher.BeginInvoke(Apply);
-            }
-        };
+            return;
+        }
+
+        _isLoading = true;
+        try
+        {
+            CaptureImagesCheck.SetCurrentValue(ToggleButton.IsCheckedProperty, _viewModel.CaptureImages);
+            PauseClipboardCheck.SetCurrentValue(ToggleButton.IsCheckedProperty, _viewModel.IsPaused);
+        }
+        finally
+        {
+            _isLoading = false;
+        }
     }
 
     private async void OnCaptureImagesToggled(object sender, RoutedEventArgs e)
@@ -63,9 +87,6 @@ public partial class ClipboardSettingsView : UserControl
     private async void OnResetDefaultsClicked(object sender, RoutedEventArgs e)
     {
         await _viewModel.ResetToDefaultsAsync().ConfigureAwait(true);
-        _isLoading = true;
-        CaptureImagesCheck.IsChecked = _viewModel.CaptureImages;
-        PauseClipboardCheck.IsChecked = _viewModel.IsPaused;
-        _isLoading = false;
+        SyncFromViewModel();
     }
 }

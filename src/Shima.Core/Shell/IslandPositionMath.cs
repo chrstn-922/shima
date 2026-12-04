@@ -45,10 +45,83 @@ public static class IslandPositionMath
         from + (to - from) * progress;
 
     public static bool ShouldDetachFromDock(IslandStyle style, double pullDistanceDip) =>
-        style == IslandStyle.DockedNotch && pullDistanceDip >= PullToDetachThresholdDip;
+        style is IslandStyle.DockedNotch or IslandStyle.EdgeDock && pullDistanceDip >= PullToDetachThresholdDip;
 
     public static bool ShouldSnapToEdge(IslandStyle style, double distanceToEdgeDip) =>
         style == IslandStyle.FloatingPill && distanceToEdgeDip <= PushToDockSnapThresholdDip;
+
+    public static ScreenEdge? ResolveFloatingSnapEdge(
+        MonitorBounds workAreaPx,
+        double dpiScale,
+        DipRect visualRect)
+    {
+        var scale = GetEffectiveDpiScale(dpiScale);
+        var workLeft = workAreaPx.Left / scale;
+        var workTop = workAreaPx.Top / scale;
+        var workRight = workLeft + workAreaPx.Width / scale;
+
+        var leftDist = visualRect.Left - workLeft;
+        var rightDist = workRight - visualRect.Right;
+        var topDist = visualRect.Top - workTop;
+
+        ScreenEdge? bestEdge = null;
+        var bestDist = PushToDockSnapThresholdDip;
+
+        if (leftDist <= bestDist)
+        {
+            bestEdge = ScreenEdge.Left;
+            bestDist = leftDist;
+        }
+
+        if (rightDist <= bestDist)
+        {
+            bestEdge = ScreenEdge.Right;
+            bestDist = rightDist;
+        }
+
+        if (topDist <= bestDist)
+        {
+            bestEdge = ScreenEdge.Top;
+        }
+
+        return bestEdge;
+    }
+
+    public static double CalculateEdgeDockOffsetForVisualRect(
+        MonitorBounds workAreaPx,
+        double dpiScale,
+        DipRect visualRect,
+        ScreenEdge dockEdge)
+    {
+        var scale = GetEffectiveDpiScale(dpiScale);
+        var workLeft = workAreaPx.Left / scale;
+        var workTop = workAreaPx.Top / scale;
+        var workWidth = workAreaPx.Width / scale;
+        var workHeight = workAreaPx.Height / scale;
+
+        return dockEdge is ScreenEdge.Left or ScreenEdge.Right
+            ? (visualRect.Top + visualRect.Height * 0.5) - (workTop + workHeight * 0.5)
+            : (visualRect.Left + visualRect.Width * 0.5) - (workLeft + workWidth * 0.5);
+    }
+
+    public static double ResolveEdgeDockDropOffset(
+        MonitorBounds workAreaPx,
+        double dpiScale,
+        double visualWidthDip,
+        double visualHeightDip,
+        ScreenEdge dockEdge,
+        double candidateOffsetDip)
+    {
+        var scale = GetEffectiveDpiScale(dpiScale);
+        var workWidth = workAreaPx.Width / scale;
+        var workHeight = workAreaPx.Height / scale;
+        var maxOffset = dockEdge is ScreenEdge.Left or ScreenEdge.Right
+            ? Math.Max(0.0, (workHeight - visualHeightDip) * 0.5)
+            : Math.Max(0.0, (workWidth - visualWidthDip) * 0.5);
+
+        var clamped = Math.Clamp(double.IsFinite(candidateOffsetDip) ? candidateOffsetDip : 0.0, -maxOffset, maxOffset);
+        return Math.Abs(clamped) <= MagneticCenterSnapThresholdDip ? 0.0 : clamped;
+    }
 
     public static DipRect CalculateEdgeDockedVisualRect(
         MonitorBounds workAreaPx,

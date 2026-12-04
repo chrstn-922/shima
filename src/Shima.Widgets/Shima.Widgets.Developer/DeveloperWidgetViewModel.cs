@@ -14,6 +14,9 @@ namespace Shima.Widgets.Developer;
 /// </summary>
 public sealed class DeveloperWidgetViewModel : INotifyPropertyChanged, IDisposable
 {
+    public static readonly TimeSpan DefaultFinishedHoldDuration = TimeSpan.FromSeconds(10);
+    public static readonly TimeSpan DefaultFinishedBlinkLeadDuration = TimeSpan.FromSeconds(3);
+    public static readonly TimeSpan DefaultFinishedExitCollapseDuration = TimeSpan.FromMilliseconds(240);
     public static readonly TimeSpan AlertBarHoldDuration = TimeSpan.FromSeconds(45);
     public static readonly TimeSpan ExpandedRowRetentionDuration = TimeSpan.FromMinutes(15);
     public static readonly TimeSpan ApprovalPeekTtl = TimeSpan.FromSeconds(15);
@@ -26,6 +29,9 @@ public sealed class DeveloperWidgetViewModel : INotifyPropertyChanged, IDisposab
     private readonly IOneShotTimer _retentionTimer;
     private readonly bool _ownsTimers;
     private readonly Func<DateTimeOffset> _utcNowProvider;
+    private readonly TimeSpan _finishedHoldDuration;
+    private readonly TimeSpan _finishedBlinkLeadDuration;
+    private readonly TimeSpan _finishedExitCollapseDuration;
     private readonly object _sync = new();
 
     private readonly Dictionary<string, ICodingAgentAdapter> _adaptersById = new(StringComparer.Ordinal);
@@ -34,8 +40,14 @@ public sealed class DeveloperWidgetViewModel : INotifyPropertyChanged, IDisposab
     private IWidgetContext? _context;
     private Action<Action>? _uiDispatcher;
     private bool _isWidgetEnabled = true;
+    private bool _isReducedMotionEnabled;
     private PowerProfile _powerProfile = PowerProfile.AC;
     private DeveloperBarVisualState _barVisualState = DeveloperBarVisualState.Hidden;
+    private FinishedHoldPhase _finishedHoldPhase = FinishedHoldPhase.None;
+    private double? _determinateProgressPercent;
+    private int _progressCycleId;
+    private DateTimeOffset? _finishedBlinkStartsAtUtc;
+    private DateTimeOffset? _finishedBarExpiresAtUtc;
     private DateTimeOffset? _alertBarExpiresAtUtc;
     private bool _alertBarAcknowledged;
     private string? _lastPeekedRequestId;
@@ -49,7 +61,10 @@ public sealed class DeveloperWidgetViewModel : INotifyPropertyChanged, IDisposab
         IOneShotTimer? finishedDwellTimer = null,
         IOneShotTimer? errorCapTimer = null,
         IOneShotTimer? retentionTimer = null,
-        Func<DateTimeOffset>? utcNowProvider = null)
+        Func<DateTimeOffset>? utcNowProvider = null,
+        TimeSpan? finishedHoldDuration = null,
+        TimeSpan? finishedBlinkLeadDuration = null,
+        TimeSpan? finishedExitCollapseDuration = null)
     {
         _adapters = adapters ?? throw new ArgumentNullException(nameof(adapters));
         _logRepository = logRepository ?? throw new ArgumentNullException(nameof(logRepository));
@@ -59,6 +74,23 @@ public sealed class DeveloperWidgetViewModel : INotifyPropertyChanged, IDisposab
         _errorCapTimer = errorCapTimer ?? new OneShotTimer();
         _retentionTimer = retentionTimer ?? new OneShotTimer();
         _utcNowProvider = utcNowProvider ?? (() => DateTimeOffset.UtcNow);
+        _finishedHoldDuration = finishedHoldDuration is { } d && d > TimeSpan.Zero
+            ? d
+            : DefaultFinishedHoldDuration;
+        var blinkLead = finishedBlinkLeadDuration ?? DefaultFinishedBlinkLeadDuration;
+        if (blinkLead < TimeSpan.Zero)
+        {
+            blinkLead = TimeSpan.Zero;
+        }
+        else if (blinkLead > _finishedHoldDuration)
+        {
+            blinkLead = _finishedHoldDuration;
+        }
+
+        _finishedBlinkLeadDuration = blinkLead;
+        _finishedExitCollapseDuration = finishedExitCollapseDuration is { } exit && exit >= TimeSpan.Zero
+            ? exit
+            : DefaultFinishedExitCollapseDuration;
 
         foreach (var adapter in _adapters)
         {
@@ -88,19 +120,74 @@ public sealed class DeveloperWidgetViewModel : INotifyPropertyChanged, IDisposab
         }
     }
 
+    public FinishedHoldPhase FinishedPhase
+    {
+        get
+        {
+            lock (_sync)
+            {
+                return _finishedHoldPhase;
+            }
+        }
+    }
+
+    public TimeSpan FinishedExitCollapseDuration => _finishedExitCollapseDuration;
+
     internal static bool IsBarVisibleState(DeveloperBarVisualState state) =>
         state is not (DeveloperBarVisualState.Hidden or DeveloperBarVisualState.Idle);
 
     public bool IsCollapsedBarVisible => IsBarVisibleState(BarVisualState);
 
-    public double BarFillPercent => BarVisualState switch
+    public bool HasDeterminateProgress
     {
-        DeveloperBarVisualState.Working => 55.0,
-        DeveloperBarVisualState.Attention => 100.0,
-        DeveloperBarVisualState.Finished => 100.0,
-        DeveloperBarVisualState.ErrorFailed => 100.0,
-        _ => 0.0
-    };
+        get
+        {
+            lock (_sync)
+            {
+                return _barVisualState == DeveloperBarVisualState.Working && _determinateProgressPercent.HasValue;
+            }
+        }
+    }
+
+    public double? DeterminateProgressPercent
+    {
+        get
+        {
+            lock (_sync)
+            {
+                return _barVisualState == DeveloperBarVisualState.Working ? _determinateProgressPercent : null;
+            }
+        }
+    }
+
+    public int ProgressCycleId
+    {
+        get
+        {
+            lock (_sync)
+            {
+                return _progressCycleId;
+            }
+        }
+    }
+
+    public double BarFillPercent
+    {
+        get
+        {
+            lock (_sync)
+            {
+                return _barVisualState switch
+                {
+                    DeveloperBarVisualState.Working => _determinateProgressPercent ?? 0.0,
+                    DeveloperBarVisualState.Attention => 100.0,
+                    DeveloperBarVisualState.Finished => 100.0,
+                    DeveloperBarVisualState.ErrorFailed => 100.0,
+                    _ => 0.0
+                };
+            }
+        }
+    }
 
     public string BarFillBrushKey => BarVisualState switch
     {
@@ -199,6 +286,12 @@ public sealed class DeveloperWidgetViewModel : INotifyPropertyChanged, IDisposab
 
     public void AttachUiDispatcher(Action<Action> dispatch) =>
         _uiDispatcher = dispatch ?? throw new ArgumentNullException(nameof(dispatch));
+
+    public void AttachFallbackUiDispatcher(Action<Action> dispatch)
+    {
+        ArgumentNullException.ThrowIfNull(dispatch);
+        _uiDispatcher ??= dispatch;
+    }
 
     public async Task InitializeAsync(IWidgetContext context, CancellationToken ct = default)
     {
@@ -450,11 +543,75 @@ public sealed class DeveloperWidgetViewModel : INotifyPropertyChanged, IDisposab
                         _alertBarAcknowledged = true;
                     }
                 }
+
+                if (_finishedBarExpiresAtUtc.HasValue)
+                {
+                    if (_finishedHoldPhase == FinishedHoldPhase.Collapsing)
+                    {
+                        var remainingCollapse = _finishedBarExpiresAtUtc.Value - now;
+                        if (remainingCollapse > TimeSpan.Zero && !_isReducedMotionEnabled)
+                        {
+                            _finishedDwellTimer.Schedule(remainingCollapse, OnFinishedCollapseCompleted);
+                        }
+                        else
+                        {
+                            _finishedBarExpiresAtUtc = null;
+                            _finishedBlinkStartsAtUtc = null;
+                            _finishedHoldPhase = FinishedHoldPhase.None;
+                            MarkAllFinishedSessionsHoldAckedLocked();
+                        }
+                    }
+                    else if (_finishedBlinkStartsAtUtc.HasValue && now < _finishedBlinkStartsAtUtc.Value)
+                    {
+                        _finishedHoldPhase = FinishedHoldPhase.Steady;
+                        _finishedDwellTimer.Schedule(_finishedBlinkStartsAtUtc.Value - now, OnFinishedSteadyElapsed);
+                    }
+                    else if (now < _finishedBarExpiresAtUtc.Value)
+                    {
+                        _finishedHoldPhase = FinishedHoldPhase.Blinking;
+                        _finishedDwellTimer.Schedule(_finishedBarExpiresAtUtc.Value - now, OnFinishedBlinkElapsed);
+                    }
+                    else
+                    {
+                        _finishedBarExpiresAtUtc = null;
+                        _finishedBlinkStartsAtUtc = null;
+                        _finishedHoldPhase = FinishedHoldPhase.None;
+                        MarkAllFinishedSessionsHoldAckedLocked();
+                    }
+                }
             }
 
             PurgeExpiredRows(now);
             RecomputeAllStates(emitEvents: true);
             ArmOrCancelRetentionTimer();
+        }
+    }
+
+    public void SetReducedMotion(bool isReducedMotion)
+    {
+        var shouldFinalizeCollapse = false;
+        lock (_sync)
+        {
+            if (_isReducedMotionEnabled == isReducedMotion)
+            {
+                return;
+            }
+
+            _isReducedMotionEnabled = isReducedMotion;
+            if (isReducedMotion && _finishedHoldPhase == FinishedHoldPhase.Collapsing)
+            {
+                _finishedDwellTimer.Cancel();
+                _finishedBarExpiresAtUtc = null;
+                _finishedBlinkStartsAtUtc = null;
+                _finishedHoldPhase = FinishedHoldPhase.None;
+                MarkAllFinishedSessionsHoldAckedLocked();
+                shouldFinalizeCollapse = true;
+            }
+        }
+
+        if (shouldFinalizeCollapse)
+        {
+            RecomputeAllStates(emitEvents: true);
         }
     }
 
@@ -476,6 +633,8 @@ public sealed class DeveloperWidgetViewModel : INotifyPropertyChanged, IDisposab
         _context?.Events.Publish(new OpenSettingsRequestedEvent("DeveloperIntegrations"));
 
     internal void TriggerAlertTimeoutExpiredForTesting() => OnAlertBarTimeoutExpired();
+
+    internal void TriggerFinishedHoldExpiredForTesting() => OnFinishedCollapseCompleted();
 
     internal void PurgeExpiredRowsForTesting(DateTimeOffset nowUtc) => PurgeExpiredRows(nowUtc);
 
@@ -591,6 +750,11 @@ public sealed class DeveloperWidgetViewModel : INotifyPropertyChanged, IDisposab
                 existing.Snapshot = snapshot;
                 existing.IsDismissed = false;
                 existing.RetainedUntilUtc = retainedUntilUtc;
+                if (snapshot.Status != AgentStatus.Finished || previousStatus != AgentStatus.Finished)
+                {
+                    existing.IsFinishedHoldAcked = false;
+                }
+
                 DispatchToUi(() => existing.Row.Update(snapshot, supportsFocus, now));
             }
             else
@@ -616,10 +780,16 @@ public sealed class DeveloperWidgetViewModel : INotifyPropertyChanged, IDisposab
                 actionablePeekSnapshot = snapshot;
             }
 
-            // Clear Finished dwell immediately; companion/collapsed bar hides as soon as work finishes
             if (snapshot.Status == AgentStatus.Finished)
             {
-                _finishedDwellTimer.Cancel();
+                if (!existed || previousStatus != AgentStatus.Finished)
+                {
+                    _finishedDwellTimer.Cancel();
+                    _finishedBarExpiresAtUtc = null;
+                    _finishedBlinkStartsAtUtc = null;
+                    _finishedHoldPhase = FinishedHoldPhase.None;
+                }
+
                 _alertBarExpiresAtUtc = null;
                 _alertBarAcknowledged = false;
                 _errorCapTimer.Cancel();
@@ -627,9 +797,17 @@ public sealed class DeveloperWidgetViewModel : INotifyPropertyChanged, IDisposab
             else if (snapshot.Status == AgentStatus.Working)
             {
                 _finishedDwellTimer.Cancel();
+                _finishedBarExpiresAtUtc = null;
+                _finishedBlinkStartsAtUtc = null;
+                _finishedHoldPhase = FinishedHoldPhase.None;
+                MarkAllFinishedSessionsHoldAckedLocked();
             }
             else if (snapshot.Status is AgentStatus.AwaitingApproval or AgentStatus.NeedsAttention)
             {
+                _finishedDwellTimer.Cancel();
+                _finishedBarExpiresAtUtc = null;
+                _finishedBlinkStartsAtUtc = null;
+                _finishedHoldPhase = FinishedHoldPhase.None;
                 var isNewAlert = previousStatus != snapshot.Status
                     || wasFatal != snapshot.IsFatalError
                     || !string.Equals(previousReqId, snapshot.PendingRequestId, StringComparison.Ordinal)
@@ -791,6 +969,120 @@ public sealed class DeveloperWidgetViewModel : INotifyPropertyChanged, IDisposab
         _context.Island.RequestPeekNotification(NotificationPriority.Critical, ApprovalPeekTtl);
     }
 
+    private void OnFinishedSteadyElapsed()
+    {
+        var completedImmediately = false;
+        lock (_sync)
+        {
+            if (_disposed || _barVisualState != DeveloperBarVisualState.Finished || _finishedHoldPhase != FinishedHoldPhase.Steady)
+            {
+                return;
+            }
+
+            var now = _utcNowProvider().ToUniversalTime();
+            var rawRemaining = _finishedBarExpiresAtUtc.HasValue
+                ? _finishedBarExpiresAtUtc.Value - now
+                : _finishedBlinkLeadDuration;
+            var remainingBlink = rawRemaining < _finishedBlinkLeadDuration
+                ? rawRemaining
+                : _finishedBlinkLeadDuration;
+            _finishedBarExpiresAtUtc = now + remainingBlink;
+
+            if (remainingBlink <= TimeSpan.Zero)
+            {
+                completedImmediately = AdvanceToCollapsingOrCompleteLocked();
+            }
+            else
+            {
+                _finishedHoldPhase = FinishedHoldPhase.Blinking;
+                if (_powerProfile != PowerProfile.DisplayOff)
+                {
+                    _finishedDwellTimer.Schedule(remainingBlink, OnFinishedBlinkElapsed);
+                }
+            }
+        }
+
+        if (completedImmediately)
+        {
+            RecomputeAllStates(emitEvents: true);
+        }
+        else
+        {
+            DispatchToUi(() => OnPropertyChanged(nameof(FinishedPhase)));
+        }
+    }
+
+    private void OnFinishedBlinkElapsed()
+    {
+        bool completedImmediately;
+        lock (_sync)
+        {
+            if (_disposed || _barVisualState != DeveloperBarVisualState.Finished)
+            {
+                return;
+            }
+
+            completedImmediately = AdvanceToCollapsingOrCompleteLocked();
+        }
+
+        if (completedImmediately)
+        {
+            RecomputeAllStates(emitEvents: true);
+        }
+        else
+        {
+            DispatchToUi(() => OnPropertyChanged(nameof(FinishedPhase)));
+        }
+    }
+
+    private void OnFinishedCollapseCompleted()
+    {
+        lock (_sync)
+        {
+            _finishedDwellTimer.Cancel();
+            _finishedBarExpiresAtUtc = null;
+            _finishedBlinkStartsAtUtc = null;
+            _finishedHoldPhase = FinishedHoldPhase.None;
+            MarkAllFinishedSessionsHoldAckedLocked();
+        }
+
+        RecomputeAllStates(emitEvents: true);
+    }
+
+    private bool AdvanceToCollapsingOrCompleteLocked()
+    {
+        if (_isReducedMotionEnabled || _finishedExitCollapseDuration <= TimeSpan.Zero)
+        {
+            _finishedDwellTimer.Cancel();
+            _finishedBarExpiresAtUtc = null;
+            _finishedBlinkStartsAtUtc = null;
+            _finishedHoldPhase = FinishedHoldPhase.None;
+            MarkAllFinishedSessionsHoldAckedLocked();
+            return true;
+        }
+
+        _finishedHoldPhase = FinishedHoldPhase.Collapsing;
+        var now = _utcNowProvider().ToUniversalTime();
+        _finishedBarExpiresAtUtc = now + _finishedExitCollapseDuration;
+        if (_powerProfile != PowerProfile.DisplayOff)
+        {
+            _finishedDwellTimer.Schedule(_finishedExitCollapseDuration, OnFinishedCollapseCompleted);
+        }
+
+        return false;
+    }
+
+    private void MarkAllFinishedSessionsHoldAckedLocked()
+    {
+        foreach (var record in _sessionRecords.Values)
+        {
+            if (record.Snapshot.Status == AgentStatus.Finished)
+            {
+                record.IsFinishedHoldAcked = true;
+            }
+        }
+    }
+
     private void OnAlertBarTimeoutExpired()
     {
         lock (_sync)
@@ -877,6 +1169,10 @@ public sealed class DeveloperWidgetViewModel : INotifyPropertyChanged, IDisposab
             if (!optedIn)
             {
                 nextBar = DeveloperBarVisualState.Hidden;
+                _determinateProgressPercent = null;
+                _finishedBarExpiresAtUtc = null;
+                _finishedBlinkStartsAtUtc = null;
+                _finishedHoldPhase = FinishedHoldPhase.None;
                 _alertBarExpiresAtUtc = null;
                 _alertBarAcknowledged = false;
                 _finishedDwellTimer.Cancel();
@@ -890,17 +1186,46 @@ public sealed class DeveloperWidgetViewModel : INotifyPropertyChanged, IDisposab
                     _alertBarAcknowledged = true;
                 }
 
+                if (_finishedBarExpiresAtUtc.HasValue && _finishedBarExpiresAtUtc.Value <= now)
+                {
+                    if (_finishedHoldPhase == FinishedHoldPhase.Collapsing)
+                    {
+                        _finishedBarExpiresAtUtc = null;
+                        _finishedBlinkStartsAtUtc = null;
+                        _finishedHoldPhase = FinishedHoldPhase.None;
+                        MarkAllFinishedSessionsHoldAckedLocked();
+                    }
+                    else
+                    {
+                        AdvanceToCollapsingOrCompleteLocked();
+                    }
+                }
+
                 var hasApproval = _sessionRecords.Values.Any(r =>
                     !r.IsDismissed && r.Snapshot.Status == AgentStatus.AwaitingApproval);
                 var hasNonFatalAttention = _sessionRecords.Values.Any(r =>
                     !r.IsDismissed && r.Snapshot.Status == AgentStatus.NeedsAttention && !r.Snapshot.IsFatalError);
                 var hasFatalError = _sessionRecords.Values.Any(r =>
                     !r.IsDismissed && r.Snapshot.Status == AgentStatus.NeedsAttention && r.Snapshot.IsFatalError);
-                var hasWorking = _sessionRecords.Values.Any(r =>
-                    !r.IsDismissed && r.Snapshot.Status == AgentStatus.Working);
+                var workingRecords = _sessionRecords.Values
+                    .Where(r => !r.IsDismissed && r.Snapshot.Status == AgentStatus.Working)
+                    .ToList();
+                var hasWorking = workingRecords.Count > 0;
+                var hasFinished = _sessionRecords.Values.Any(r =>
+                    !r.IsDismissed && r.Snapshot.Status == AgentStatus.Finished && !r.IsFinishedHoldAcked);
 
-                // Priority: Unacknowledged Error/Attention (45s hold / until viewed, Background priority so Now Playing stays intact)
-                // > Working (green sweep) > Idle (immediate hide on Finished/Idle).
+                var determinateSamples = workingRecords
+                    .Where(r => r.Snapshot.ProgressRatio is double ratio && double.IsFinite(ratio))
+                    .Select(r => Math.Clamp(r.Snapshot.ProgressRatio!.Value, 0.0, 1.0) * 100.0)
+                    .ToList();
+                _determinateProgressPercent = determinateSamples.Count > 0
+                    ? Math.Round(determinateSamples.Average(), 2)
+                    : null;
+
+                // Priority: Unacknowledged Error/Attention (45s hold / until viewed, Background priority)
+                // > Working (strict real-only progress: 0% until real progress reported)
+                // > Finished (100% solid green pill: 7s steady -> 3s blink -> center-collapse -> hide)
+                // > Idle (hidden).
                 if (hasFatalError && !_alertBarAcknowledged)
                 {
                     nextBar = DeveloperBarVisualState.ErrorFailed;
@@ -916,15 +1241,66 @@ public sealed class DeveloperWidgetViewModel : INotifyPropertyChanged, IDisposab
                 else if (hasWorking)
                 {
                     nextBar = DeveloperBarVisualState.Working;
-                    var count = _sessionRecords.Values.Count(r => !r.IsDismissed && r.Snapshot.Status == AgentStatus.Working);
-                    compactBadgeText = count == 1 ? "Agent working" : $"{count} agents working";
+                    if (previousBar != DeveloperBarVisualState.Working)
+                    {
+                        _progressCycleId++;
+                    }
+
+                    compactBadgeText = workingRecords.Count == 1 ? "Agent working" : $"{workingRecords.Count} agents working";
                     compactPriority = CompactPillPriority.Background;
+                }
+                else if (hasFinished)
+                {
+                    nextBar = DeveloperBarVisualState.Finished;
+                    compactBadgeText = "Agent finished";
+                    compactPriority = CompactPillPriority.CompanionOnly;
+
+                    if (_finishedHoldPhase == FinishedHoldPhase.None)
+                    {
+                        _finishedBarExpiresAtUtc = now + _finishedHoldDuration;
+                        if (_finishedBlinkLeadDuration > TimeSpan.Zero && _finishedHoldDuration > _finishedBlinkLeadDuration)
+                        {
+                            var steadyDelay = _finishedHoldDuration - _finishedBlinkLeadDuration;
+                            _finishedHoldPhase = FinishedHoldPhase.Steady;
+                            _finishedBlinkStartsAtUtc = now + steadyDelay;
+                            if (_powerProfile != PowerProfile.DisplayOff)
+                            {
+                                _finishedDwellTimer.Schedule(steadyDelay, OnFinishedSteadyElapsed);
+                            }
+                        }
+                        else if (_finishedBlinkLeadDuration > TimeSpan.Zero)
+                        {
+                            _finishedHoldPhase = FinishedHoldPhase.Blinking;
+                            _finishedBlinkStartsAtUtc = now;
+                            if (_powerProfile != PowerProfile.DisplayOff)
+                            {
+                                _finishedDwellTimer.Schedule(_finishedHoldDuration, OnFinishedBlinkElapsed);
+                            }
+                        }
+                        else
+                        {
+                            _finishedHoldPhase = FinishedHoldPhase.Steady;
+                            _finishedBlinkStartsAtUtc = null;
+                            if (_powerProfile != PowerProfile.DisplayOff)
+                            {
+                                _finishedDwellTimer.Schedule(_finishedHoldDuration, OnFinishedBlinkElapsed);
+                            }
+                        }
+                    }
                 }
                 else
                 {
                     nextBar = DeveloperBarVisualState.Idle;
                     compactBadgeText = null;
                     compactPriority = CompactPillPriority.Background;
+                }
+
+                if (nextBar != DeveloperBarVisualState.Finished)
+                {
+                    _finishedDwellTimer.Cancel();
+                    _finishedBarExpiresAtUtc = null;
+                    _finishedBlinkStartsAtUtc = null;
+                    _finishedHoldPhase = FinishedHoldPhase.None;
                 }
             }
 
@@ -948,7 +1324,11 @@ public sealed class DeveloperWidgetViewModel : INotifyPropertyChanged, IDisposab
         DispatchToUi(() =>
         {
             OnPropertyChanged(nameof(BarVisualState));
+            OnPropertyChanged(nameof(FinishedPhase));
             OnPropertyChanged(nameof(IsCollapsedBarVisible));
+            OnPropertyChanged(nameof(HasDeterminateProgress));
+            OnPropertyChanged(nameof(DeterminateProgressPercent));
+            OnPropertyChanged(nameof(ProgressCycleId));
             OnPropertyChanged(nameof(BarFillPercent));
             OnPropertyChanged(nameof(BarFillBrushKey));
             OnPropertyChanged(nameof(BarAccessibleStatus));
@@ -1059,5 +1439,6 @@ public sealed class DeveloperWidgetViewModel : INotifyPropertyChanged, IDisposab
         public AgentSessionRowViewModel Row { get; } = row;
         public DateTimeOffset? RetainedUntilUtc { get; set; } = retainedUntilUtc;
         public bool IsDismissed { get; set; }
+        public bool IsFinishedHoldAcked { get; set; }
     }
 }

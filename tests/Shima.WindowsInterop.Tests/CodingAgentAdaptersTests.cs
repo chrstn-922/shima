@@ -703,18 +703,25 @@ public sealed class CodingAgentAdaptersTests : IDisposable
             pluginFilePath: pluginPath,
             pluginPipeName: pipeName);
 
-        // Install plugin and verify backup appends .bak on reinstall so OpenCode v2 never auto-loads backups
+        // Install plugin and verify v2 non-blocking script + backup appends .bak on reinstall so OpenCode v2 never auto-loads backups
         var firstInstall = await adapter.InstallPluginAsync();
         firstInstall.Success.Should().BeTrue();
+        var installedScript = await File.ReadAllTextAsync(pluginPath);
+        installedScript.Should().Contain("// shima-bridge-version: 2");
+        installedScript.Should().Contain("enqueueEvent");
         var reinstall = await adapter.InstallPluginAsync();
         reinstall.Success.Should().BeTrue();
         reinstall.BackupPath.Should().NotBeNullOrWhiteSpace();
         reinstall.BackupPath!.EndsWith(".bak", StringComparison.OrdinalIgnoreCase).Should().BeTrue();
 
+        // Simulate legacy v1 auto-generated plugin on disk and verify StartAsync auto-upgrades it to v2
+        await File.WriteAllTextAsync(pluginPath, $"// Auto-generated opt-in Shima OpenCode bridge plugin (fail-open).\n// forwards to \\\\.\\pipe\\{pipeName}\nexport default {{}};");
+
         var updates = new ConcurrentQueue<AgentSessionSnapshot>();
         adapter.SessionUpdated += (_, snap) => updates.Enqueue(snap);
 
         await adapter.StartAsync();
+        (await File.ReadAllTextAsync(pluginPath)).Should().Contain("// shima-bridge-version: 2");
 
         // Give HTTP loop a moment to receive 401 Unauthorized first, then verify named pipe still accepts v2 events
         await Task.Delay(60);
@@ -768,9 +775,13 @@ public sealed class CodingAgentAdaptersTests : IDisposable
         await SendPipeLineAsync("""{"id":"evt_4","type":"permission.replied","created":1763820004000,"data":{"sessionID":"ses_v2","requestID":"per_1","reply":"once"}}""");
         await WaitUntilAsync(() => updates.Last().Status == AgentStatus.Working && updates.Last().PendingRequestId == null);
 
-        // 6. OpenCode v2 session.execution.succeeded -> Finished
+        // 6. OpenCode v2 session.execution.succeeded -> Finished; trailing session.updated (no status) & completed message.updated preserve Finished
         await SendPipeLineAsync("""{"id":"evt_5","type":"session.execution.succeeded","created":1763820005000,"data":{"sessionID":"ses_v2"}}""");
         await WaitUntilAsync(() => updates.Last().Status == AgentStatus.Finished);
+        await SendPipeLineAsync("""{"id":"evt_5b","type":"session.updated","created":1763820005100,"data":{"sessionID":"ses_v2","title":"Fix island bridge"}}""");
+        await SendPipeLineAsync("""{"id":"evt_5c","type":"message.updated","created":1763820005200,"data":{"sessionID":"ses_v2","info":{"role":"assistant","finish":"stop"}}}""");
+        await Task.Delay(40);
+        updates.Last().Status.Should().Be(AgentStatus.Finished);
 
         // 7. Duplicate of evt_5 from a second plugin supervisor is deduplicated; new turn evt_6 transitions back to Working
         await SendPipeLineAsync("""{"id":"evt_5","type":"session.execution.succeeded","created":1763820005000,"data":{"sessionID":"ses_v2"}}""");
@@ -855,17 +866,26 @@ public sealed class CodingAgentAdaptersTests : IDisposable
         fakeOpenCode.EmitSession(new AgentSessionSnapshot(
             "opencode:s1", "opencode", "shima", @"C:\repos\shima", null,
             AgentStatus.Working, false, AgentConnectionState.Connected,
-            "Implement parser", null, null, null, false, now, now));
+            "Implement parser", null, null, null, false, now, now, ProgressRatio: 0.42));
 
         module.ViewModel.BarVisualState.Should().Be(DeveloperBarVisualState.Working);
         module.ViewModel.IsCollapsedBarVisible.Should().BeTrue();
         module.ViewModel.BarFillBrushKey.Should().Be("AgentStatusWorkingBrush");
-        module.ViewModel.BarFillPercent.Should().BeLessThan(100.0);
+        module.ViewModel.HasDeterminateProgress.Should().BeTrue();
+        module.ViewModel.BarFillPercent.Should().BeApproximately(42.0, 0.01);
         barVisibilityEvents.Should().Contain(e => e.IsVisible);
         module.ShouldAutoSelectOnExpand.Should().BeTrue();
         stateManager.CompactActiveWidgetId.Should().Be("shima.focus"); // Yielded to active Focus Timer!
         requester.UpdateCompactPill("shima.focus", null);
         stateManager.CompactActiveWidgetId.Should().Be("shima.music"); // Yielded to Now Playing!
+
+        // Switching to Working with no reported progress stays strictly at 0% (no fake fill)
+        fakeOpenCode.EmitSession(new AgentSessionSnapshot(
+            "opencode:s1", "opencode", "shima", @"C:\repos\shima", null,
+            AgentStatus.Working, false, AgentConnectionState.Connected,
+            "Implement parser", null, null, null, false, now, now));
+        module.ViewModel.HasDeterminateProgress.Should().BeFalse();
+        module.ViewModel.BarFillPercent.Should().Be(0.0);
 
         // 4. Actionable AwaitingApproval emits peek with Allow/Deny and holds Background companion alongside Now Playing for 45s
         fakeClaude.EmitSession(new AgentSessionSnapshot(
@@ -905,8 +925,9 @@ public sealed class CodingAgentAdaptersTests : IDisposable
         module.ViewModel.Sessions.Single(s => s.SessionId == "opencode:s1").CanFocusTerminal.Should().BeFalse();
         (await module.ViewModel.FocusSessionTerminalAsync("opencode:s1")).Should().BeFalse();
 
-        // 5. All sessions finish -> immediate hide (Idle) with zero Finished bar dwell, while rows stay 15m in expanded list
+        // 5. All sessions finish -> holds 100% solid green Finished bar for 10s (or until manually dismissed), while rows stay 15m in expanded list
         now = now.AddMinutes(2);
+        var workingCycleBeforeFinish = module.ViewModel.ProgressCycleId;
         fakeOpenCode.EmitSession(new AgentSessionSnapshot(
             "opencode:s1", "opencode", "shima", @"C:\repos\shima", null,
             AgentStatus.Finished, false, AgentConnectionState.Connected,
@@ -916,13 +937,70 @@ public sealed class CodingAgentAdaptersTests : IDisposable
             AgentStatus.Finished, false, AgentConnectionState.Connected,
             "Run migration", null, null, null, false, now.AddMinutes(-2), now));
 
+        module.ViewModel.BarVisualState.Should().Be(DeveloperBarVisualState.Finished);
+        module.ViewModel.FinishedPhase.Should().Be(FinishedHoldPhase.Steady);
+        module.ViewModel.IsCollapsedBarVisible.Should().BeTrue();
+        module.ViewModel.BarFillPercent.Should().Be(100.0);
+        module.ViewModel.BarFillBrushKey.Should().Be("AgentStatusFinishedBrush");
+        dwellTimer.IsPending.Should().BeTrue();
+        dwellTimer.LastDelay.Should().Be(DeveloperWidgetViewModel.DefaultFinishedHoldDuration - DeveloperWidgetViewModel.DefaultFinishedBlinkLeadDuration);
+        stateManager.CompactActiveWidgetId.Should().Be("shima.music");
+        stateManager.CompactCompanionWidgetId.Should().Be(DeveloperWidgetModule.Id);
+        module.ViewModel.Sessions.Should().HaveCount(2);
+
+        // 7s -> 10s Blinking -> 240ms Collapsing -> Idle (hides bar cleanly while keeping finished rows in expanded list)
+        dwellTimer.Fire();
+        module.ViewModel.FinishedPhase.Should().Be(FinishedHoldPhase.Blinking);
+        dwellTimer.LastDelay.Should().Be(DeveloperWidgetViewModel.DefaultFinishedBlinkLeadDuration);
+
+        dwellTimer.Fire();
+        module.ViewModel.FinishedPhase.Should().Be(FinishedHoldPhase.Collapsing);
+        dwellTimer.LastDelay.Should().Be(DeveloperWidgetViewModel.DefaultFinishedExitCollapseDuration);
+
+        dwellTimer.Fire();
         module.ViewModel.BarVisualState.Should().Be(DeveloperBarVisualState.Idle);
+        module.ViewModel.FinishedPhase.Should().Be(FinishedHoldPhase.None);
         module.ViewModel.IsCollapsedBarVisible.Should().BeFalse();
-        dwellTimer.IsPending.Should().BeFalse();
         stateManager.CompactActiveWidgetId.Should().Be("shima.music");
         stateManager.CompactCompanionWidgetId.Should().BeNull();
         barVisibilityEvents[^1].IsVisible.Should().BeFalse();
         module.ViewModel.Sessions.Should().HaveCount(2);
+
+        // New finished session arms 10s hold again; early manual dismiss cancels timer and hides immediately
+        fakeOpenCode.EmitSession(new AgentSessionSnapshot(
+            "opencode:s_early", "opencode", "shima", @"C:\repos\shima", null,
+            AgentStatus.Finished, false, AgentConnectionState.Connected,
+            "Early dismiss check", null, null, null, false, now.AddMinutes(-1), now));
+        module.ViewModel.BarVisualState.Should().Be(DeveloperBarVisualState.Finished);
+        dwellTimer.IsPending.Should().BeTrue();
+        module.ViewModel.DismissSession("opencode:s_early");
+        module.ViewModel.DismissSession("opencode:s1");
+        module.ViewModel.DismissSession("claude-code:c1");
+        dwellTimer.IsPending.Should().BeFalse();
+        module.ViewModel.BarVisualState.Should().Be(DeveloperBarVisualState.Idle);
+
+        // Starting a new task during 10s Finished hold cancels timer and resets cleanly to 0% Working
+        fakeOpenCode.EmitSession(new AgentSessionSnapshot(
+            "opencode:s_hold", "opencode", "shima", @"C:\repos\shima", null,
+            AgentStatus.Finished, false, AgentConnectionState.Connected,
+            "Previous build", null, null, null, false, now, now));
+        dwellTimer.IsPending.Should().BeTrue();
+
+        fakeOpenCode.EmitSession(new AgentSessionSnapshot(
+            "opencode:s_restart", "opencode", "shima", @"C:\repos\shima", null,
+            AgentStatus.Working, false, AgentConnectionState.Connected,
+            "Restart build", null, null, null, false, now, now));
+        dwellTimer.IsPending.Should().BeFalse();
+        module.ViewModel.BarVisualState.Should().Be(DeveloperBarVisualState.Working);
+        module.ViewModel.BarFillPercent.Should().Be(0.0);
+        module.ViewModel.ProgressCycleId.Should().BeGreaterThan(workingCycleBeforeFinish);
+        fakeOpenCode.EmitSession(new AgentSessionSnapshot(
+            "opencode:s_restart", "opencode", "shima", @"C:\repos\shima", null,
+            AgentStatus.Finished, false, AgentConnectionState.Connected,
+            "Restart build", null, null, null, false, now, now));
+        module.ViewModel.DismissSession("opencode:s_hold");
+        module.ViewModel.DismissSession("opencode:s_restart");
+        module.ViewModel.BarVisualState.Should().Be(DeveloperBarVisualState.Idle);
 
         // 6. NeedsAttention holds static amber bar alongside Now Playing across hover/non-developer expand; 45s timeout clears it
         fakeOpenCode.EmitSession(new AgentSessionSnapshot(

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using Shima.Core.Contracts;
 
 namespace Shima.Widgets.FocusTimer.Views;
@@ -16,14 +17,33 @@ public partial class FocusTimerSettingsView : UserControl
         DataContext = _viewModel;
         InitializeComponent();
         SyncTextBoxesFromViewModel();
-        _viewModel.SettingsChanged += (_, _) => SyncTextBoxesFromViewModel();
+        Loaded += OnLoaded;
+        Unloaded += OnUnloaded;
     }
+
+    private void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        _viewModel.SettingsChanged -= OnViewModelSettingsChanged;
+        _viewModel.SettingsChanged += OnViewModelSettingsChanged;
+        SyncTextBoxesFromViewModel();
+    }
+
+    private void OnUnloaded(object sender, RoutedEventArgs e)
+    {
+        _viewModel.SettingsChanged -= OnViewModelSettingsChanged;
+    }
+
+    private void OnViewModelSettingsChanged(object? sender, EventArgs e) => SyncTextBoxesFromViewModel();
 
     private void SyncTextBoxesFromViewModel()
     {
         if (!Dispatcher.CheckAccess())
         {
-            Dispatcher.BeginInvoke(SyncTextBoxesFromViewModel);
+            if (!Dispatcher.HasShutdownStarted && !Dispatcher.HasShutdownFinished)
+            {
+                Dispatcher.BeginInvoke(SyncTextBoxesFromViewModel);
+            }
+
             return;
         }
 
@@ -34,10 +54,10 @@ public partial class FocusTimerSettingsView : UserControl
             ShortBreakMinutesBox.Text = _viewModel.ShortBreakMinutes.ToString(CultureInfo.InvariantCulture);
             LongBreakMinutesBox.Text = _viewModel.LongBreakMinutes.ToString(CultureInfo.InvariantCulture);
             CyclesBox.Text = _viewModel.CyclesBeforeLongBreak.ToString(CultureInfo.InvariantCulture);
-            AutoStartCheck.IsChecked = _viewModel.AutoStartNextPhase;
-            GrayscaleCheck.IsChecked = _viewModel.IsGrayscaleEnabled;
-            DimCheck.IsChecked = _viewModel.IsDimEnabled;
-            PauseFullscreenCheck.IsChecked = _viewModel.PauseScreenEffectOnFullscreen;
+            AutoStartCheck.SetCurrentValue(ToggleButton.IsCheckedProperty, _viewModel.AutoStartNextPhase);
+            GrayscaleCheck.SetCurrentValue(ToggleButton.IsCheckedProperty, _viewModel.IsGrayscaleEnabled);
+            DimCheck.SetCurrentValue(ToggleButton.IsCheckedProperty, _viewModel.IsDimEnabled);
+            PauseFullscreenCheck.SetCurrentValue(ToggleButton.IsCheckedProperty, _viewModel.PauseScreenEffectOnFullscreen);
         }
         finally
         {

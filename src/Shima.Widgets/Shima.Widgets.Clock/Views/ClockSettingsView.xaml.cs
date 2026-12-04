@@ -1,5 +1,7 @@
+using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 
 namespace Shima.Widgets.Clock.Views;
 
@@ -27,23 +29,48 @@ public partial class ClockSettingsView : UserControl
                 Dispatcher.BeginInvoke(action);
             }
         });
-        _viewModel.PropertyChanged += (_, e) =>
-        {
-            if (e.PropertyName is nameof(ClockWidgetViewModel.Use24HourFormat) or nameof(ClockWidgetViewModel.ShowSeconds))
-            {
-                SyncCheckBoxes();
-            }
-        };
         SyncCheckBoxes();
+        Loaded += OnLoaded;
+        Unloaded += OnUnloaded;
+    }
+
+    private void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
+        _viewModel.PropertyChanged += OnViewModelPropertyChanged;
+        SyncCheckBoxes();
+    }
+
+    private void OnUnloaded(object sender, RoutedEventArgs e)
+    {
+        _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
+    }
+
+    private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(ClockWidgetViewModel.Use24HourFormat) or nameof(ClockWidgetViewModel.ShowSeconds))
+        {
+            SyncCheckBoxes();
+        }
     }
 
     private void SyncCheckBoxes()
     {
+        if (!Dispatcher.CheckAccess())
+        {
+            if (!Dispatcher.HasShutdownStarted && !Dispatcher.HasShutdownFinished)
+            {
+                Dispatcher.BeginInvoke(SyncCheckBoxes);
+            }
+
+            return;
+        }
+
         _syncing = true;
         try
         {
-            Use24HourCheck.IsChecked = _viewModel.Use24HourFormat;
-            ShowSecondsCheck.IsChecked = _viewModel.ShowSeconds;
+            Use24HourCheck.SetCurrentValue(ToggleButton.IsCheckedProperty, _viewModel.Use24HourFormat);
+            ShowSecondsCheck.SetCurrentValue(ToggleButton.IsCheckedProperty, _viewModel.ShowSeconds);
         }
         finally
         {

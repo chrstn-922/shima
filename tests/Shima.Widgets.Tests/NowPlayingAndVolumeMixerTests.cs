@@ -369,6 +369,111 @@ public sealed class NowPlayingAndVolumeMixerTests
         staException.Should().BeNull();
     }
 
+    [Theory]
+    [InlineData("Spotify.exe", "Spotify")]
+    [InlineData("SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify", "Spotify")]
+    [InlineData("AppleInc.AppleMusicWin_nbb123abc4567!App", "Apple Music")]
+    [InlineData("TIDAL.exe", "TIDAL")]
+    [InlineData("TIDALPlayer.exe", "TIDAL")]
+    [InlineData("Amazon Music.exe", "Amazon Music")]
+    [InlineData("AmazonMusic.exe", "Amazon Music")]
+    [InlineData("SoundCloud.exe", "SoundCloud")]
+    [InlineData("vlc.exe", "VLC")]
+    [InlineData("foobar2000.exe", "foobar2000")]
+    [InlineData("Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic", "Media Player")]
+    [InlineData("wmplayer.exe", "Media Player")]
+    [InlineData("Discord.exe", "Discord")]
+    [InlineData("com.squirrel.Discord.Discord", "Discord")]
+    [InlineData("Chrome._crx_cinhimbnkkaeohfgghhklpknlkffjgod", "YouTube Music")]
+    [InlineData("MSEdge._crx_cinhimbnkkaeohfgghhklpknlkffjgod", "YouTube Music")]
+    [InlineData("Chrome._crx_agimnkijcaahngcdmfeangaknmldooml", "YouTube")]
+    [InlineData("MSEdge._crx_agimnkijcaahngcdmfeangaknmldooml", "YouTube")]
+    [InlineData("chrome.exe", "Chrome")]
+    [InlineData("msedge.exe", "Edge")]
+    [InlineData("brave.exe", "Brave")]
+    [InlineData("firefox.exe", "Firefox")]
+    [InlineData("308046B0AF4A39CB", "Firefox")]
+    [InlineData("opera.exe", "Opera")]
+    [InlineData("vivaldi.exe", "Vivaldi")]
+    [InlineData("Arc.exe", "Arc")]
+    [InlineData("com.plexamp.Plexamp", "Plexamp")]
+    [InlineData("Vendor.PocketCasts_8wekyb3d8bbwe!App", "Pocket Casts")]
+    [InlineData("audacity.exe", "Audacity")]
+    [InlineData("", null)]
+    [InlineData("   ", null)]
+    [InlineData("{12345678-1234-1234-1234-1234567890AB}", null)]
+    [InlineData("unknown.exe", null)]
+    public void MediaSourceNameResolver_MapsDesktopStoreBrowserPwaAndGenericIdsCleanly(string sourceAppId, string? expected)
+    {
+        MediaSourceNameResolver.ResolveSourceAppName(sourceAppId).Should().Be(expected);
+    }
+
+    [Fact]
+    public void NowPlayingViewModel_ResolvesBrowserYouTubeSources_PausedLabel_AndUnknownFallbacks()
+    {
+        var now = new DateTimeOffset(2026, 12, 4, 9, 0, 0, TimeSpan.Zero);
+        var adapter = new FakeMediaSessionAdapter();
+        var vm = new NowPlayingWidgetViewModel(adapter, () => now);
+
+        // 1. Spotify playing -> SourceAppName & MediaSourceLabel show "Spotify"
+        vm.ApplySession(new MediaSessionSnapshot
+        {
+            SourceAppId = "SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify",
+            Title = "Veridis Quo",
+            Artist = "Daft Punk",
+            PlaybackState = MediaPlaybackState.Playing,
+            LastUpdatedUtc = now
+        }, now);
+        vm.SourceAppName.Should().Be("Spotify");
+        vm.MediaSourceLabel.Should().Be("Spotify");
+
+        // 2. Chrome playing YouTube Music tab via browser window title -> "YouTube Music", paused -> "YouTube Music · Paused"
+        vm.ApplySession(new MediaSessionSnapshot
+        {
+            SourceAppId = "chrome.exe",
+            SourceWindowTitle = "Daft Punk - YouTube Music - Google Chrome",
+            Title = "Instant Crush",
+            Artist = "Daft Punk",
+            PlaybackState = MediaPlaybackState.Paused,
+            LastUpdatedUtc = now
+        }, now);
+        vm.SourceAppName.Should().Be("YouTube Music");
+        vm.MediaSourceLabel.Should().Be("YouTube Music · Paused");
+
+        // 3. Edge playing YouTube via metadata -> "YouTube"
+        vm.ApplySession(new MediaSessionSnapshot
+        {
+            SourceAppId = "msedge.exe",
+            Title = "Lofi Hip Hop Radio",
+            Artist = "Lofi Girl",
+            AlbumTitle = "YouTube",
+            PlaybackState = MediaPlaybackState.Playing,
+            LastUpdatedUtc = now
+        }, now);
+        vm.SourceAppName.Should().Be("YouTube");
+        vm.MediaSourceLabel.Should().Be("YouTube");
+
+        // 4. Unknown / empty SourceAppUserModelId -> falls back to "Playing" / "Paused"
+        vm.ApplySession(new MediaSessionSnapshot
+        {
+            SourceAppId = string.Empty,
+            Title = "Local Stream",
+            PlaybackState = MediaPlaybackState.Playing,
+            LastUpdatedUtc = now
+        }, now);
+        vm.SourceAppName.Should().BeEmpty();
+        vm.MediaSourceLabel.Should().Be("Playing");
+
+        vm.ApplySession(new MediaSessionSnapshot
+        {
+            SourceAppId = string.Empty,
+            Title = "Local Stream",
+            PlaybackState = MediaPlaybackState.Paused,
+            LastUpdatedUtc = now
+        }, now);
+        vm.MediaSourceLabel.Should().Be("Paused");
+    }
+
     private static AudioSessionSnapshot CreateAudioSession(
         string key,
         uint pid,

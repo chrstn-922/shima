@@ -24,7 +24,10 @@ public sealed class DeveloperWidgetModule :
         IOneShotTimer? finishedDwellTimer = null,
         IOneShotTimer? errorCapTimer = null,
         IOneShotTimer? retentionTimer = null,
-        Func<DateTimeOffset>? utcNowProvider = null)
+        Func<DateTimeOffset>? utcNowProvider = null,
+        TimeSpan? finishedHoldDuration = null,
+        TimeSpan? finishedBlinkLeadDuration = null,
+        TimeSpan? finishedExitCollapseDuration = null)
     {
         _adapters = adapters ?? throw new ArgumentNullException(nameof(adapters));
         ViewModel = new DeveloperWidgetViewModel(
@@ -34,7 +37,10 @@ public sealed class DeveloperWidgetModule :
             finishedDwellTimer,
             errorCapTimer,
             retentionTimer,
-            utcNowProvider);
+            utcNowProvider,
+            finishedHoldDuration,
+            finishedBlinkLeadDuration,
+            finishedExitCollapseDuration);
     }
 
     public WidgetDescriptor Metadata { get; } = new()

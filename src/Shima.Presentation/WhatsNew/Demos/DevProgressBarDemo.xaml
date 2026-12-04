@@ -1,0 +1,124 @@
+<demos:WhatsNewDemoSceneBase x:Class="Shima.Presentation.WhatsNew.Demos.DevProgressBarDemo"
+                             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                             xmlns:demos="clr-namespace:Shima.Presentation.WhatsNew.Demos"
+                             xmlns:npViews="clr-namespace:Shima.Widgets.NowPlaying.Views;assembly=Shima.Widgets.NowPlaying"
+                             AutomationProperties.AutomationId="DevProgressBarDemo">
+    <Border Background="{DynamicResource SettingsGlassStageBackdropBrush}"
+            BorderBrush="{DynamicResource SettingsBorderSubtle}"
+            BorderThickness="1"
+            CornerRadius="{DynamicResource CornerRadiusCard}"
+            ClipToBounds="True">
+        <Viewbox Stretch="Uniform" Margin="20">
+            <Grid Width="640" Height="320">
+                <!-- Generous stage padding around active island pill -->
+                <Grid HorizontalAlignment="Center"
+                      VerticalAlignment="Center"
+                      Margin="48,28,48,44">
+                    <Border x:Name="IslandGlowHalo"
+                            Width="368"
+                            Height="60"
+                            CornerRadius="30"
+                            BorderBrush="{DynamicResource BorderAuroraGlow}"
+                            BorderThickness="3"
+                            Background="Transparent"
+                            Opacity="0.6"
+                            IsHitTestVisible="False" />
+
+                    <Border Width="368"
+                            Height="60"
+                            CornerRadius="30"
+                            Background="{DynamicResource SurfaceCollapsed}"
+                            BorderBrush="{DynamicResource BorderAuroraGlow}"
+                            BorderThickness="1.5">
+                        <Grid>
+                            <!-- Primary compact content stays untouched while bottom task bar runs -->
+                            <Grid Margin="20,0,22,4" VerticalAlignment="Center">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+
+                                <Border Grid.Column="0"
+                                        Width="32"
+                                        Height="32"
+                                        CornerRadius="8"
+                                        Background="{DynamicResource ShowcaseAlbumArtPrimaryBrush}"
+                                        Margin="0,0,12,0"
+                                        VerticalAlignment="Center">
+                                    <Path Data="{DynamicResource IconCode}"
+                                          Width="15"
+                                          Height="15"
+                                          Stretch="Uniform"
+                                          Stroke="{DynamicResource TextPrimary}"
+                                          StrokeThickness="1.8"
+                                          HorizontalAlignment="Center"
+                                          VerticalAlignment="Center" />
+                                </Border>
+
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                    <TextBlock Text="Background task"
+                                               FontFamily="{DynamicResource ShimaFontFamily}"
+                                               FontSize="13"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextPrimary}" />
+                                    <TextBlock x:Name="TaskPercentSubtitle"
+                                               Text="Starting · 0%"
+                                               FontFamily="{DynamicResource ShimaFontFamily}"
+                                               FontSize="11"
+                                               Foreground="{DynamicResource TextMuted}" />
+                                </StackPanel>
+
+                                <npViews:AudioWaveformVisualizer x:Name="CompanionWaveform"
+                                                                 Grid.Column="2"
+                                                                 IsPlaying="True"
+                                                                 IsAuroraGlowActive="True"
+                                                                 VerticalAlignment="Center" />
+                            </Grid>
+
+                            <!-- Bottom green task progress pill (280px track) -->
+                            <Border x:Name="BottomProgressTrack"
+                                    Width="280"
+                                    Height="4.5"
+                                    CornerRadius="2.25"
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Bottom"
+                                    Margin="0,0,0,5.5"
+                                    Background="{DynamicResource AgentStatusTrackBrush}"
+                                    ClipToBounds="True"
+                                    RenderTransformOrigin="0.5,0.5">
+                                <Border.RenderTransform>
+                                    <ScaleTransform x:Name="TrackCollapseScale" ScaleX="1" ScaleY="1" />
+                                </Border.RenderTransform>
+                                <Border x:Name="BottomProgressFill"
+                                        HorizontalAlignment="Left"
+                                        Width="0"
+                                        Height="4.5"
+                                        CornerRadius="2.25"
+                                        Background="{DynamicResource AgentStatusWorkingBrush}" />
+                            </Border>
+                        </Grid>
+                    </Border>
+                </Grid>
+
+                <!-- Bottom phase caption -->
+                <Border HorizontalAlignment="Center"
+                        VerticalAlignment="Bottom"
+                        Margin="0,0,0,10"
+                        CornerRadius="12"
+                        Padding="14,5"
+                        Background="{DynamicResource SurfaceSettingsCard}"
+                        BorderBrush="{DynamicResource SettingsBorderSubtle}"
+                        BorderThickness="1">
+                    <TextBlock x:Name="ProgressStageCaption"
+                               Text="Fills with real progress, holds green when done, then fades away"
+                               FontFamily="{DynamicResource ShimaFontFamily}"
+                               FontSize="12"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource SettingsTextPrimary}" />
+                </Border>
+            </Grid>
+        </Viewbox>
+    </Border>
+</demos:WhatsNewDemoSceneBase>

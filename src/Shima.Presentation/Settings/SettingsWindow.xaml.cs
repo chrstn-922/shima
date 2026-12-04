@@ -1,23 +1,35 @@
 using System.Globalization;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using Shima.Core.Appearance;
 using Shima.Core.Color;
 using Shima.Core.Contracts;
 using Shima.Presentation.ColorPicker;
+using Shima.Presentation.Shell;
 using Shima.Presentation.Theming;
+using Shima.Presentation.WhatsNew;
 
 namespace Shima.Presentation.Settings;
 
 /// <summary>
-/// 10-section Desktop Settings shell featuring General (startup, behavior, hotkeys, diagnostic logs),
-/// Widgets management/reorder, Notifications, Clipboard, Focus Timer, Clock, Developer Integrations (DPAPI password),
-/// Appearance &amp; Customization (live miniature island preview + Color Picker launcher), Updates, and License.
+/// 10-section Desktop Settings shell featuring dark Windows 11 DWM chrome, 240px grouped vector-icon navigation,
+/// 4-card General settings, live Dynamic Island preview stages (IslandStyle / ScreenEdge / SurfaceStyle),
+/// scannable Widgets cards, embedded widget configuration hosts, Appearance token editor, Updates, and License.
 /// </summary>
 public partial class SettingsWindow : Window
 {
+    private const int DwmwaUseImmersiveDarkModeLegacy = 19;
+    private const int DwmwaUseImmersiveDarkMode = 20;
+    private const int DwmwaWindowCornerPreference = 33;
+    private const int DwmwaCaptionColor = 35;
+    private const int DwmwaTextColor = 36;
+    private const int DwmwcpRound = 2;
+
     private readonly IAppearanceManager _appearanceManager;
     private readonly IPresetManager _presetManager;
     private readonly IColorProcessingService _colorService;
@@ -30,9 +42,33 @@ public partial class SettingsWindow : Window
     private readonly ThemeRenderer? _themeRenderer;
     private readonly IUpdateService? _updateService;
     private readonly ILicenseService? _licenseService;
+    private readonly IPowerAndMotionMonitor? _powerMonitor;
+    private Action? _openWhatsNewCallback;
+    private WhatsNewWindow? _ownedWhatsNewWindow;
+
+    private static readonly TimeSpan TabAndPreviewTransitionDuration = TimeSpan.FromMilliseconds(140);
+    private readonly CubicEase _uiEaseOut = CreateFrozenEase();
 
     private bool _isLoadingUi;
+    private int _savingPreferencesDepth;
     private string? _focusedWidgetSettingsId;
+    private string? _activeNavTag;
+    private int _tabTransitionGeneration;
+    private int _previewTransitionGeneration;
+    private (IslandStyle Style, ScreenEdge Edge, SurfaceStyle Surface, IslandBorderStyle Border)? _lastPreviewKey;
+    private IslandStyle _selectedIslandStyle = IslandStyle.DockedNotch;
+    private ScreenEdge _selectedDockEdge = ScreenEdge.Top;
+    private SurfaceStyle _selectedSurfaceStyle = SurfaceStyle.SolidDark;
+    private IslandBorderStyle _selectedBorderStyle = IslandBorderStyle.Classic;
+
+    private static CubicEase CreateFrozenEase()
+    {
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        ease.Freeze();
+        return ease;
+    }
+
+    private bool IsReducedMotion => ShimaUiProps.GetIsReducedMotion(this);
 
     public SettingsWindow(
         IAppearanceManager appearanceManager,
@@ -46,7 +82,8 @@ public partial class SettingsWindow : Window
         IGlobalHotkeyService? hotkeyService = null,
         ThemeRenderer? themeRenderer = null,
         IUpdateService? updateService = null,
-        ILicenseService? licenseService = null)
+        ILicenseService? licenseService = null,
+        IPowerAndMotionMonitor? powerMonitor = null)
     {
         _appearanceManager = appearanceManager ?? throw new ArgumentNullException(nameof(appearanceManager));
         _presetManager = presetManager ?? throw new ArgumentNullException(nameof(presetManager));
@@ -60,9 +97,16 @@ public partial class SettingsWindow : Window
         _themeRenderer = themeRenderer;
         _updateService = updateService;
         _licenseService = licenseService;
+        _powerMonitor = powerMonitor;
 
         InitializeComponent();
         BrandIconLoader.AttachWindowIcons(this);
+
+        if (_powerMonitor is not null)
+        {
+            ShimaUiProps.SetIsReducedMotion(this, _powerMonitor.IsReducedMotionEnabled);
+            _powerMonitor.ReducedMotionChanged += OnPowerMonitorReducedMotionChanged;
+        }
 
         _themeRenderer?.AttachFrameworkElement(this);
         _appearanceManager.AppearanceChanged += OnAppearanceChanged;
@@ -75,13 +119,38 @@ public partial class SettingsWindow : Window
         Loaded += async (_, _) => await RefreshAllAsync().ConfigureAwait(true);
     }
 
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        ApplyDarkWindowChrome();
+    }
+
+    protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
+    {
+        base.OnDpiChanged(oldDpi, newDpi);
+        InvalidateMeasure();
+        UpdateLayout();
+    }
+
+    internal void SetReducedMotionForTesting(bool isReducedMotion)
+    {
+        ShimaUiProps.SetIsReducedMotion(this, isReducedMotion);
+        if (isReducedMotion)
+        {
+            SnapTabAndPreviewAnimations();
+        }
+    }
+
+    public void AttachWhatsNewCallback(Action openWhatsNew) =>
+        _openWhatsNewCallback = openWhatsNew;
+
     public async Task RefreshAllAsync()
     {
         _isLoadingUi = true;
         try
         {
-            RefreshAppearancePanel();
             RefreshPreferencesPanels();
+            RefreshAppearancePanel();
             RefreshDiagnosticsPanel();
         }
         finally
@@ -96,6 +165,46 @@ public partial class SettingsWindow : Window
         RefreshClipboardSettingsHost();
         RefreshDeveloperSettingsHost();
     }
+
+    private void ApplyDarkWindowChrome()
+    {
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            var dark = 1;
+            if (DwmSetWindowAttribute(hwnd, DwmwaUseImmersiveDarkMode, ref dark, sizeof(int)) != 0)
+            {
+                _ = DwmSetWindowAttribute(hwnd, DwmwaUseImmersiveDarkModeLegacy, ref dark, sizeof(int));
+            }
+
+            var cornerPref = DwmwcpRound;
+            _ = DwmSetWindowAttribute(hwnd, DwmwaWindowCornerPreference, ref cornerPref, sizeof(int));
+
+            if (TryFindResource("SurfaceSettingsWindowColor") is System.Windows.Media.Color captionBg)
+            {
+                var captionColorRef = captionBg.R | (captionBg.G << 8) | (captionBg.B << 16);
+                _ = DwmSetWindowAttribute(hwnd, DwmwaCaptionColor, ref captionColorRef, sizeof(int));
+            }
+
+            if (TryFindResource("SettingsTextPrimaryColor") is System.Windows.Media.Color captionFg)
+            {
+                var textColorRef = captionFg.R | (captionFg.G << 8) | (captionFg.B << 16);
+                _ = DwmSetWindowAttribute(hwnd, DwmwaTextColor, ref textColorRef, sizeof(int));
+            }
+        }
+        catch
+        {
+            // Graceful fallback on older OS builds where DWM caption attributes are unsupported.
+        }
+    }
+
+    [DllImport("dwmapi.dll", PreserveSig = true)]
+    private static extern int DwmSetWindowAttribute(nint hwnd, int dwAttribute, ref int pvAttribute, int cbAttribute);
 
     private void RefreshEmbeddedWidgetSettingsHosts()
     {
@@ -214,7 +323,7 @@ public partial class SettingsWindow : Window
                 BringFocusedWidgetSettingsIntoView();
             }
 
-            StatusFooterText.Text = $"Opened configuration for '{widgetId}'.";
+            StatusFooterText.Text = $"Opened '{widgetId}'";
             return;
         }
 
@@ -305,8 +414,12 @@ public partial class SettingsWindow : Window
             ("DeveloperIntegrations", PanelDeveloperIntegrations),
             ("Appearance", PanelAppearance),
             ("Updates", PanelUpdates),
-            ("License", PanelLicense)
+            ("License", PanelLicense),
+            ("About", PanelAbout)
         };
+
+        var previousTag = _activeNavTag;
+        _activeNavTag = tag;
 
         foreach (var (panelTag, panel) in panels)
         {
@@ -314,6 +427,8 @@ public partial class SettingsWindow : Window
                 ? Visibility.Visible
                 : Visibility.Collapsed;
         }
+
+        AnimateTabSwitch(animate: IsLoaded && !IsReducedMotion && !string.IsNullOrEmpty(previousTag) && !string.Equals(previousTag, tag, StringComparison.Ordinal));
 
         if (string.Equals(tag, "Widgets", StringComparison.Ordinal))
         {
@@ -369,21 +484,21 @@ public partial class SettingsWindow : Window
             var report = _appearanceManager.CurrentContrastReport;
             if (report.HasWarnings)
             {
-                AppearanceContrastBadgeText.Text = $"Contrast advisory: {report.Issues.Count} warning(s)";
+                AppearanceContrastBadgeText.Text = $"Contrast advisory · {report.Issues.Count}";
                 AppearanceContrastBadgeText.Foreground = TryFindResource("WarningBannerText") as Brush ?? Brushes.Gold;
                 var first = report.Issues[0];
                 AppearanceContrastDetailText.Text = string.Format(
                     CultureInfo.InvariantCulture,
-                    "{0} is {1:0.0}:1 (recommended >= {2:0.0}:1). Non-blocking advisory.",
+                    "{0} is {1:0.0}:1 (recommended >= {2:0.0}:1)",
                     first.ElementLabel,
                     first.Ratio,
                     first.RequiredMinimum);
             }
             else
             {
-                AppearanceContrastBadgeText.Text = "Contrast audit: Pass";
+                AppearanceContrastBadgeText.Text = "Contrast pass";
                 AppearanceContrastBadgeText.Foreground = TryFindResource("AgentStatusWorkingBrush") as Brush ?? Brushes.LightGreen;
-                AppearanceContrastDetailText.Text = "All primary text (>= 4.5:1) and secondary/accent (>= 3.0:1) tokens pass WCAG 2.1.";
+                AppearanceContrastDetailText.Text = "Primary text >= 4.5:1 and secondary icons >= 3.0:1 against active surfaces";
             }
 
             var presetViewModels = _presetManager.AllPresets
@@ -423,6 +538,7 @@ public partial class SettingsWindow : Window
             };
 
             PaletteSlotsItemsControl.ItemsSource = slots;
+            UpdateMiniaturePreviewStages();
         }
         finally
         {
@@ -430,7 +546,7 @@ public partial class SettingsWindow : Window
         }
     }
 
-    private void RefreshPreferencesPanels()
+    private void RefreshPreferencesPanels(bool preserveActiveInputs = false)
     {
         var previousSync = _isLoadingUi;
         _isLoadingUi = true;
@@ -438,10 +554,15 @@ public partial class SettingsWindow : Window
         {
             var prefs = _preferencesService.Current;
 
+            _selectedIslandStyle = prefs.IslandStyle;
+            _selectedDockEdge = prefs.DockEdge;
+            _selectedSurfaceStyle = prefs.SurfaceStyle;
+            _selectedBorderStyle = prefs.BorderStyle;
+
             StartWithWindowsCheck.IsChecked = prefs.StartWithWindows;
             StartupModeStatusText.Text = _startupAdapter?.UsesPackagedStartupTask == true
-                ? "Startup registration mode: Windows packaged StartupTask"
-                : "Startup registration mode: Windows per-user Run key";
+                ? "Windows packaged StartupTask"
+                : "Windows per-user Run key";
 
             foreach (var item in MonitorModeCombo.Items.OfType<ComboBoxItem>())
             {
@@ -461,21 +582,21 @@ public partial class SettingsWindow : Window
 
             SpecificMonitorCombo.IsEnabled = prefs.MonitorSelectionMode == MonitorSelectionMode.SpecificMonitorId;
 
-            foreach (var item in IslandStyleCombo.Items.OfType<ComboBoxItem>())
-            {
-                if (Enum.TryParse<IslandStyle>(item.Tag as string, out var style) && style == prefs.IslandStyle)
-                {
-                    IslandStyleCombo.SelectedItem = item;
-                    break;
-                }
-            }
+            SyncShellStyleControlsAndPreviews(prefs.LockIslandPosition);
 
-            LockIslandPositionCheck.IsChecked = prefs.LockIslandPosition;
             ExpandOnHoverCheck.IsChecked = prefs.ExpandOnHover;
             FullscreenBreakthroughCheck.IsChecked = prefs.FullscreenBreakthroughAlerts;
             HoverDelayBox.Text = prefs.HoverExpandDelayMs.ToString(CultureInfo.InvariantCulture);
             AutoCollapseDelayBox.Text = prefs.AutoCollapseDelayMs.ToString(CultureInfo.InvariantCulture);
-            HotkeyBox.Text = prefs.GlobalToggleHotkey ?? "Ctrl+Alt+Space";
+
+            var syncedHotkey = prefs.GlobalToggleHotkey ?? "Ctrl+Alt+Space";
+            var preserveHotkey = preserveActiveInputs
+                && (HotkeyBox.IsKeyboardFocusWithin || !string.IsNullOrEmpty(HotkeyBox.Text));
+            if (!preserveHotkey)
+            {
+                HotkeyBox.Text = syncedHotkey;
+                UpdateHotkeyKeycapBadges(HotkeyBox.Text);
+            }
 
             SyncActionCenterCheck.IsChecked = prefs.SyncInboxDismissalWithActionCenter;
             InboxRetentionBox.Text = prefs.InboxRetentionDays.ToString(CultureInfo.InvariantCulture);
@@ -485,25 +606,48 @@ public partial class SettingsWindow : Window
 
             ClaudeCodeOptInCheck.IsChecked = prefs.ClaudeCodeOptInEnabled;
             OpenCodeOptInCheck.IsChecked = prefs.OpenCodeOptInEnabled;
-            OpenCodeEndpointBox.Text = prefs.OpenCodeEndpointUrl ?? "http://127.0.0.1:4096";
+
+            var syncedEndpoint = prefs.OpenCodeEndpointUrl ?? "http://127.0.0.1:4096";
+            var preserveEndpoint = preserveActiveInputs
+                && (OpenCodeEndpointBox.IsKeyboardFocusWithin || !string.IsNullOrEmpty(OpenCodeEndpointBox.Text));
+            if (!preserveEndpoint)
+            {
+                OpenCodeEndpointBox.Text = syncedEndpoint;
+            }
+
             OpenCodeUrlValidationText.Visibility = Visibility.Collapsed;
-            OpenCodePasswordBox.Password = string.Empty;
+            var preserveOpenCodePassword = preserveActiveInputs
+                && (OpenCodePasswordBox.IsKeyboardFocusWithin || !string.IsNullOrEmpty(OpenCodePasswordBox.Password));
+            if (!preserveOpenCodePassword)
+            {
+                OpenCodePasswordBox.Password = string.Empty;
+            }
+
             OpenCodePasswordStateText.Text = prefs.HasOpenCodeServerPassword
                 ? "Password configured (DPAPI encrypted; enter a new value to replace)"
                 : "No password saved";
             ClearOpenCodePasswordButton.IsEnabled = prefs.HasOpenCodeServerPassword;
 
             UpdatesOfflineModeCheck.IsChecked = prefs.UpdatesOfflineMode;
+            var currentVer = _updateService?.CurrentVersion ?? "1.1.0";
+            SidebarVersionBadgeText.Text = currentVer.StartsWith("v", StringComparison.OrdinalIgnoreCase) ? currentVer : $"v{currentVer}";
+            AboutVersionText.Text = $"Version {currentVer} · Local-first desktop shell";
             InstalledVersionText.Text = _updateService is not null
                 ? $"Installed version: {_updateService.CurrentVersion} ({_updateService.CurrentArchitecture})"
-                : "Installed version: 1.0.2 (local-first desktop shell)";
+                : "Installed version: 1.1.0 (local-first desktop shell)";
             UpdateStatusText.Text = prefs.UpdatesOfflineMode
                 ? "Offline mode is enabled — update checks are disabled."
                 : _updateService?.StagedUpdate is { } staged
                     ? $"Update {staged.Version} ({staged.Architecture}) staged cleanly."
                     : "Update checks are manual and respect offline mode.";
 
-            LicenseKeyBox.Password = string.Empty;
+            var preserveLicenseBox = preserveActiveInputs
+                && (LicenseKeyBox.IsKeyboardFocusWithin || !string.IsNullOrEmpty(LicenseKeyBox.Password));
+            if (!preserveLicenseBox)
+            {
+                LicenseKeyBox.Password = string.Empty;
+            }
+
             if (_licenseService is not null)
             {
                 var status = _licenseService.GetCachedStatus();
@@ -524,6 +668,379 @@ public partial class SettingsWindow : Window
         }
     }
 
+    private void SyncShellStyleControlsAndPreviews(bool lockIslandPosition)
+    {
+        var previousSync = _isLoadingUi;
+        _isLoadingUi = true;
+        try
+        {
+            foreach (var item in IslandStyleCombo.Items.OfType<ComboBoxItem>())
+            {
+                if (Enum.TryParse<IslandStyle>(item.Tag as string, out var style) && style == _selectedIslandStyle)
+                {
+                    IslandStyleCombo.SelectedItem = item;
+                    break;
+                }
+            }
+
+            IslandStyleDockedRadio.IsChecked = _selectedIslandStyle == IslandStyle.DockedNotch;
+            IslandStyleFloatingRadio.IsChecked = _selectedIslandStyle == IslandStyle.FloatingPill;
+            IslandStyleEdgeRadio.IsChecked = _selectedIslandStyle == IslandStyle.EdgeDock;
+
+            AppearanceStyleDockedRadio.IsChecked = _selectedIslandStyle == IslandStyle.DockedNotch;
+            AppearanceStyleFloatingRadio.IsChecked = _selectedIslandStyle == IslandStyle.FloatingPill;
+            AppearanceStyleEdgeRadio.IsChecked = _selectedIslandStyle == IslandStyle.EdgeDock;
+
+            DockEdgeTopRadio.IsChecked = _selectedDockEdge == ScreenEdge.Top;
+            DockEdgeBottomRadio.IsChecked = _selectedDockEdge == ScreenEdge.Bottom;
+            DockEdgeLeftRadio.IsChecked = _selectedDockEdge == ScreenEdge.Left;
+            DockEdgeRightRadio.IsChecked = _selectedDockEdge == ScreenEdge.Right;
+
+            AppearanceEdgeTopRadio.IsChecked = _selectedDockEdge == ScreenEdge.Top;
+            AppearanceEdgeBottomRadio.IsChecked = _selectedDockEdge == ScreenEdge.Bottom;
+            AppearanceEdgeLeftRadio.IsChecked = _selectedDockEdge == ScreenEdge.Left;
+            AppearanceEdgeRightRadio.IsChecked = _selectedDockEdge == ScreenEdge.Right;
+
+            SurfaceStyleSolidRadio.IsChecked = _selectedSurfaceStyle == SurfaceStyle.SolidDark;
+            SurfaceStyleGlassRadio.IsChecked = _selectedSurfaceStyle == SurfaceStyle.Glassmorphism;
+            AppearanceSurfaceSolidRadio.IsChecked = _selectedSurfaceStyle == SurfaceStyle.SolidDark;
+            AppearanceSurfaceGlassRadio.IsChecked = _selectedSurfaceStyle == SurfaceStyle.Glassmorphism;
+
+            AppearanceBorderClassicRadio.IsChecked = _selectedBorderStyle == IslandBorderStyle.Classic;
+            AppearanceBorderThinMonoRadio.IsChecked = _selectedBorderStyle == IslandBorderStyle.ThinMono;
+            AppearanceBorderAuroraGlowRadio.IsChecked = _selectedBorderStyle == IslandBorderStyle.AuroraGlow;
+
+            LockIslandPositionCheck.IsChecked = lockIslandPosition;
+            AppearanceLockPositionCheck.IsChecked = lockIslandPosition;
+
+            UpdateMiniaturePreviewStages();
+        }
+        finally
+        {
+            _isLoadingUi = previousSync;
+        }
+    }
+
+    private void UpdateMiniaturePreviewStages()
+    {
+        var styleLabel = _selectedIslandStyle switch
+        {
+            IslandStyle.FloatingPill => "Floating pill",
+            IslandStyle.EdgeDock => "Edge dock",
+            _ => "Docked notch"
+        };
+        var edgeLabel = _selectedDockEdge.ToString();
+        var isGlass = _selectedSurfaceStyle == SurfaceStyle.Glassmorphism;
+        var surfaceLabel = isGlass ? "Glassmorphism" : "Solid dark";
+        var borderLabel = _selectedBorderStyle switch
+        {
+            IslandBorderStyle.ThinMono => "Thin mono",
+            IslandBorderStyle.AuroraGlow => "Aurora + glow",
+            _ => "Classic"
+        };
+        var borderBrushKey = _selectedBorderStyle switch
+        {
+            IslandBorderStyle.ThinMono => "BorderThinMono",
+            IslandBorderStyle.AuroraGlow => "BorderAuroraGlow",
+            _ => isGlass ? "BorderGlassmorphism" : "BorderHairline"
+        };
+
+        GeneralPreviewMetaText.Text = $"{styleLabel} · {edgeLabel}";
+        GeneralStageCaptionText.Text = isGlass
+            ? "Glassmorphism · SurfaceGlassmorphism"
+            : "Solid dark · SurfaceCollapsed";
+        AppearanceStageCaptionText.Text = $"{styleLabel} · {edgeLabel} · {surfaceLabel} · {borderLabel}";
+
+        GeneralIslandStageBorder.SetResourceReference(
+            Border.BackgroundProperty,
+            isGlass ? "SettingsGlassStageBackdropBrush" : "SurfaceSettingsWindow");
+        AppearanceIslandStageBorder.SetResourceReference(
+            Border.BackgroundProperty,
+            isGlass ? "SettingsGlassStageBackdropBrush" : "SurfaceSettingsWindow");
+
+        var generalFillKey = isGlass ? "SurfaceGlassmorphism" : "SurfaceCollapsed";
+        var appearanceFillKey = isGlass ? "SurfaceGlassmorphism" : "SurfaceExpanded";
+        var showAuroraGlow = _selectedBorderStyle == IslandBorderStyle.AuroraGlow;
+        var isSideEdgeDock = _selectedIslandStyle != IslandStyle.FloatingPill
+            && _selectedDockEdge is ScreenEdge.Left or ScreenEdge.Right;
+        var previewKey = (_selectedIslandStyle, _selectedDockEdge, _selectedSurfaceStyle, _selectedBorderStyle);
+        var shouldAnimatePreview = IsLoaded
+            && !IsReducedMotion
+            && _lastPreviewKey is { } prevKey
+            && (prevKey.Style != previewKey.Item1 || prevKey.Edge != previewKey.Item2 || prevKey.Border != previewKey.Item4);
+        _lastPreviewKey = previewKey;
+
+        ApplyStageCapsuleAlignment(
+            GeneralIslandStageBorder,
+            GeneralMiniIslandBorder,
+            GeneralStageCaptionText,
+            GeneralMiniGlowBorder,
+            GeneralMiniSideShapePath,
+            GeneralMiniSideGlowPath,
+            GeneralMiniHorizontalContent,
+            GeneralMiniVerticalContent,
+            generalFillKey,
+            borderBrushKey,
+            showAuroraGlow,
+            isSideEdgeDock,
+            new IslandVisualSpec(40, 102, 10, 14),
+            defaultWidth: 248,
+            defaultHeight: double.NaN,
+            defaultPadding: new Thickness(16, 8, 16, 10));
+
+        ApplyStageCapsuleAlignment(
+            AppearanceIslandStageBorder,
+            MiniIslandPreviewSurface,
+            AppearanceStageCaptionText,
+            MiniIslandGlowBorder,
+            MiniIslandSideShapePath,
+            MiniIslandSideGlowPath,
+            AppearanceMiniHorizontalContent,
+            AppearanceMiniVerticalContent,
+            appearanceFillKey,
+            borderBrushKey,
+            showAuroraGlow,
+            isSideEdgeDock,
+            new IslandVisualSpec(44, 114, 11, 16),
+            defaultWidth: 300,
+            defaultHeight: 84,
+            defaultPadding: new Thickness(16, 12, 16, 12));
+
+        AnimateMiniaturePreviewStages(shouldAnimatePreview);
+    }
+
+    private void AnimateTabSwitch(bool animate)
+    {
+        var gen = ++_tabTransitionGeneration;
+        SettingsContentStack.BeginAnimation(OpacityProperty, null);
+        SettingsContentTranslateTransform.BeginAnimation(TranslateTransform.YProperty, null);
+
+        if (!animate)
+        {
+            SettingsContentStack.Opacity = 1.0;
+            SettingsContentTranslateTransform.Y = 0.0;
+            return;
+        }
+
+        SettingsContentStack.Opacity = 0.0;
+        SettingsContentTranslateTransform.Y = 4.0;
+        var fade = new DoubleAnimation(0.0, 1.0, TabAndPreviewTransitionDuration) { EasingFunction = _uiEaseOut };
+        var slide = new DoubleAnimation(4.0, 0.0, TabAndPreviewTransitionDuration) { EasingFunction = _uiEaseOut };
+        fade.Completed += (_, _) =>
+        {
+            if (_tabTransitionGeneration != gen)
+            {
+                return;
+            }
+
+            SettingsContentStack.BeginAnimation(OpacityProperty, null);
+            SettingsContentTranslateTransform.BeginAnimation(TranslateTransform.YProperty, null);
+            SettingsContentStack.Opacity = 1.0;
+            SettingsContentTranslateTransform.Y = 0.0;
+        };
+
+        SettingsContentStack.BeginAnimation(OpacityProperty, fade);
+        SettingsContentTranslateTransform.BeginAnimation(TranslateTransform.YProperty, slide);
+    }
+
+    private void AnimateMiniaturePreviewStages(bool animate)
+    {
+        var gen = ++_previewTransitionGeneration;
+        ResetPreviewStage(GeneralMiniStageRoot, GeneralMiniScaleTransform);
+        ResetPreviewStage(AppearanceMiniStageRoot, AppearanceMiniScaleTransform);
+
+        if (!animate)
+        {
+            return;
+        }
+
+        AnimateSinglePreviewStage(GeneralMiniStageRoot, GeneralMiniScaleTransform, gen);
+        AnimateSinglePreviewStage(AppearanceMiniStageRoot, AppearanceMiniScaleTransform, gen);
+    }
+
+    private void AnimateSinglePreviewStage(FrameworkElement stageRoot, ScaleTransform scale, int gen)
+    {
+        stageRoot.Opacity = 0.35;
+        scale.ScaleX = 0.96;
+        scale.ScaleY = 0.96;
+
+        var fade = new DoubleAnimation(0.35, 1.0, TabAndPreviewTransitionDuration) { EasingFunction = _uiEaseOut };
+        var sx = new DoubleAnimation(0.96, 1.0, TabAndPreviewTransitionDuration) { EasingFunction = _uiEaseOut };
+        var sy = new DoubleAnimation(0.96, 1.0, TabAndPreviewTransitionDuration) { EasingFunction = _uiEaseOut };
+        fade.Completed += (_, _) =>
+        {
+            if (_previewTransitionGeneration != gen)
+            {
+                return;
+            }
+
+            ResetPreviewStage(stageRoot, scale);
+        };
+
+        stageRoot.BeginAnimation(OpacityProperty, fade);
+        scale.BeginAnimation(ScaleTransform.ScaleXProperty, sx);
+        scale.BeginAnimation(ScaleTransform.ScaleYProperty, sy);
+    }
+
+    private static void ResetPreviewStage(FrameworkElement stageRoot, ScaleTransform scale)
+    {
+        stageRoot.BeginAnimation(OpacityProperty, null);
+        scale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+        scale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+        stageRoot.Opacity = 1.0;
+        scale.ScaleX = 1.0;
+        scale.ScaleY = 1.0;
+    }
+
+    private void SnapTabAndPreviewAnimations()
+    {
+        _tabTransitionGeneration++;
+        SettingsContentStack.BeginAnimation(OpacityProperty, null);
+        SettingsContentTranslateTransform.BeginAnimation(TranslateTransform.YProperty, null);
+        SettingsContentStack.Opacity = 1.0;
+        SettingsContentTranslateTransform.Y = 0.0;
+
+        _previewTransitionGeneration++;
+        ResetPreviewStage(GeneralMiniStageRoot, GeneralMiniScaleTransform);
+        ResetPreviewStage(AppearanceMiniStageRoot, AppearanceMiniScaleTransform);
+    }
+
+    private void ApplyStageCapsuleAlignment(
+        Border stageBorder,
+        Border capsuleBorder,
+        TextBlock caption,
+        Border glowBorder,
+        System.Windows.Shapes.Path sideShapePath,
+        System.Windows.Shapes.Path sideGlowPath,
+        FrameworkElement horizontalContent,
+        FrameworkElement verticalContent,
+        string surfaceBrushKey,
+        string borderBrushKey,
+        bool showAuroraGlow,
+        bool isSideEdgeDock,
+        IslandVisualSpec sidePreviewSpec,
+        double defaultWidth,
+        double defaultHeight,
+        Thickness defaultPadding)
+    {
+        var strokeWeight = _selectedBorderStyle == IslandBorderStyle.AuroraGlow ? 1.5 : 1.0;
+
+        if (isSideEdgeDock)
+        {
+            var isLeft = _selectedDockEdge == ScreenEdge.Left;
+            stageBorder.Padding = isLeft ? new Thickness(0, 14, 14, 14) : new Thickness(14, 14, 0, 14);
+            capsuleBorder.HorizontalAlignment = isLeft ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+            capsuleBorder.VerticalAlignment = VerticalAlignment.Center;
+            capsuleBorder.Width = sidePreviewSpec.WidthDip;
+            capsuleBorder.Height = sidePreviewSpec.HeightDip;
+            capsuleBorder.Padding = new Thickness(0);
+            capsuleBorder.CornerRadius = new CornerRadius(0);
+            capsuleBorder.BorderThickness = new Thickness(0);
+            capsuleBorder.Background = Brushes.Transparent;
+            capsuleBorder.BorderBrush = Brushes.Transparent;
+
+            glowBorder.Visibility = Visibility.Collapsed;
+            horizontalContent.Visibility = Visibility.Collapsed;
+            verticalContent.Visibility = Visibility.Visible;
+
+            var sideGeom = ConcaveNotchGeometryBuilder.BuildSideEdge(sidePreviewSpec, _selectedDockEdge);
+            sideShapePath.Data = sideGeom;
+            sideShapePath.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, surfaceBrushKey);
+            sideShapePath.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, borderBrushKey);
+            sideShapePath.StrokeThickness = strokeWeight;
+            sideShapePath.Visibility = Visibility.Visible;
+
+            sideGlowPath.Data = sideGeom;
+            if (showAuroraGlow)
+            {
+                var haloBounds = new RectangleGeometry(new Rect(-24, -24, sidePreviewSpec.WidthDip + 48, sidePreviewSpec.HeightDip + 48));
+                var outerClip = new CombinedGeometry(GeometryCombineMode.Exclude, haloBounds, sideGeom);
+                outerClip.Freeze();
+                sideGlowPath.Clip = outerClip;
+                sideGlowPath.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                sideGlowPath.Clip = null;
+                sideGlowPath.Visibility = Visibility.Collapsed;
+            }
+
+            caption.VerticalAlignment = VerticalAlignment.Bottom;
+            caption.HorizontalAlignment = isLeft ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+            return;
+        }
+
+        sideShapePath.Visibility = Visibility.Collapsed;
+        sideGlowPath.Visibility = Visibility.Collapsed;
+        sideGlowPath.Clip = null;
+        horizontalContent.Visibility = Visibility.Visible;
+        verticalContent.Visibility = Visibility.Collapsed;
+
+        capsuleBorder.Width = defaultWidth;
+        capsuleBorder.Height = defaultHeight;
+        capsuleBorder.Padding = defaultPadding;
+        capsuleBorder.SetResourceReference(Border.BackgroundProperty, surfaceBrushKey);
+        capsuleBorder.SetResourceReference(Border.BorderBrushProperty, borderBrushKey);
+        glowBorder.Visibility = showAuroraGlow ? Visibility.Visible : Visibility.Collapsed;
+        caption.HorizontalAlignment = HorizontalAlignment.Right;
+
+        if (_selectedIslandStyle == IslandStyle.FloatingPill)
+        {
+            stageBorder.Padding = new Thickness(12);
+            capsuleBorder.HorizontalAlignment = HorizontalAlignment.Center;
+            capsuleBorder.VerticalAlignment = VerticalAlignment.Center;
+            capsuleBorder.CornerRadius = new CornerRadius(18);
+            capsuleBorder.BorderThickness = new Thickness(strokeWeight);
+            glowBorder.HorizontalAlignment = HorizontalAlignment.Center;
+            glowBorder.VerticalAlignment = VerticalAlignment.Center;
+            glowBorder.CornerRadius = new CornerRadius(18);
+            glowBorder.BorderThickness = new Thickness(3);
+            caption.VerticalAlignment = VerticalAlignment.Bottom;
+            return;
+        }
+
+        switch (_selectedDockEdge)
+        {
+            case ScreenEdge.Bottom:
+                stageBorder.Padding = new Thickness(12, 12, 12, 0);
+                capsuleBorder.HorizontalAlignment = HorizontalAlignment.Center;
+                capsuleBorder.VerticalAlignment = VerticalAlignment.Bottom;
+                capsuleBorder.CornerRadius = new CornerRadius(18, 18, 0, 0);
+                capsuleBorder.BorderThickness = new Thickness(strokeWeight, strokeWeight, strokeWeight, 0);
+                glowBorder.HorizontalAlignment = HorizontalAlignment.Center;
+                glowBorder.VerticalAlignment = VerticalAlignment.Bottom;
+                glowBorder.CornerRadius = new CornerRadius(18, 18, 0, 0);
+                glowBorder.BorderThickness = new Thickness(3, 3, 3, 0);
+                caption.VerticalAlignment = VerticalAlignment.Top;
+                break;
+            default:
+                stageBorder.Padding = new Thickness(12, 0, 12, 12);
+                capsuleBorder.HorizontalAlignment = HorizontalAlignment.Center;
+                capsuleBorder.VerticalAlignment = VerticalAlignment.Top;
+                capsuleBorder.CornerRadius = new CornerRadius(0, 0, 18, 18);
+                capsuleBorder.BorderThickness = new Thickness(strokeWeight, 0, strokeWeight, strokeWeight);
+                glowBorder.HorizontalAlignment = HorizontalAlignment.Center;
+                glowBorder.VerticalAlignment = VerticalAlignment.Top;
+                glowBorder.CornerRadius = new CornerRadius(0, 0, 18, 18);
+                glowBorder.BorderThickness = new Thickness(3, 0, 3, 3);
+                caption.VerticalAlignment = VerticalAlignment.Bottom;
+                break;
+        }
+    }
+
+    private void UpdateHotkeyKeycapBadges(string? rawHotkey)
+    {
+        var text = string.IsNullOrWhiteSpace(rawHotkey) ? "Ctrl+Alt+Space" : rawHotkey;
+        var parts = text
+            .Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Take(4)
+            .ToArray();
+        HotkeyKeycapsItemsControl.ItemsSource = parts;
+    }
+
+    private void OnHotkeyTextChanged(object sender, TextChangedEventArgs e) =>
+        UpdateHotkeyKeycapBadges(HotkeyBox.Text);
+
     private async Task RefreshWidgetsPanelAsync()
     {
         if (_widgetCoordinator is null)
@@ -543,13 +1060,17 @@ public partial class SettingsWindow : Window
                 item.DisplayName,
                 item.IsFaulted
                     ? "Faulted — reload or reset settings"
-                    : item.IsEnabled ? "Enabled on Dynamic Island pager" : "Disabled",
-                item.IsEnabled ? "Disable" : "Enable",
+                    : item.IsEnabled ? "Enabled in Dynamic Island carousel" : "Disabled",
+                item.IsEnabled ? $"Disable {item.DisplayName}" : $"Enable {item.DisplayName}",
+                item.IsEnabled,
                 item.IsEnabled && !item.IsFaulted,
                 idx > 0,
                 idx < items.Length - 1,
+                idx == 0 ? new Thickness(0) : new Thickness(0, 1, 0, 0),
+                ResolveWidgetIconGeometry(item.WidgetId),
                 $"Configure {item.DisplayName} settings",
                 $"ConfigureWidgetButton_{item.WidgetId}",
+                $"ToggleWidgetSwitch_{item.WidgetId}",
                 $"Move {item.DisplayName} up",
                 $"Move {item.DisplayName} down"))
             .ToArray();
@@ -559,13 +1080,103 @@ public partial class SettingsWindow : Window
         RefreshEmbeddedWidgetSettingsHosts();
     }
 
+    private Geometry? ResolveWidgetIconGeometry(string widgetId)
+    {
+        var key = widgetId.ToLowerInvariant() switch
+        {
+            "shima.music" => "IconMusic",
+            "shima.developer" => "IconCode",
+            "shima.focus" => "IconTimer",
+            "shima.clock" => "IconClock",
+            "shima.notes" => "IconNotes",
+            "shima.inbox" => "IconBell",
+            "shima.mixer" => "IconVolume",
+            "shima.clipboard" => "IconClipboard",
+            _ => "IconGrid"
+        };
+        return TryFindResource(key) as Geometry;
+    }
+
     private void RefreshDiagnosticsPanel()
     {
-        LogDirectoryPathText.Text = $"Log directory: {_diagnosticLogService.LogDirectoryPath}";
+        LogDirectoryPathText.Text = _diagnosticLogService.LogDirectoryPath;
         var lines = _diagnosticLogService.GetRecentSanitizedLines(200);
         DiagnosticsLogViewer.Text = lines.Count == 0
             ? "No log entries recorded in this session yet."
             : string.Join(Environment.NewLine, lines);
+    }
+
+    private async void OnIslandStyleRadioChecked(object sender, RoutedEventArgs e)
+    {
+        if (!IsLoaded || _isLoadingUi || sender is not RadioButton { Tag: string tag }
+            || !Enum.TryParse<IslandStyle>(tag, out var parsed))
+        {
+            return;
+        }
+
+        _selectedIslandStyle = parsed;
+        if (_selectedIslandStyle == IslandStyle.DockedNotch)
+        {
+            _selectedDockEdge = ScreenEdge.Top;
+        }
+
+        SyncShellStyleControlsAndPreviews(LockIslandPositionCheck.IsChecked == true);
+        await SavePreferencesFromControlsAsync().ConfigureAwait(true);
+    }
+
+    private async void OnDockEdgeRadioChecked(object sender, RoutedEventArgs e)
+    {
+        if (!IsLoaded || _isLoadingUi || sender is not RadioButton { Tag: string tag }
+            || !Enum.TryParse<ScreenEdge>(tag, out var parsed))
+        {
+            return;
+        }
+
+        _selectedDockEdge = parsed;
+        if (_selectedIslandStyle == IslandStyle.DockedNotch && _selectedDockEdge != ScreenEdge.Top)
+        {
+            _selectedIslandStyle = IslandStyle.EdgeDock;
+        }
+
+        SyncShellStyleControlsAndPreviews(LockIslandPositionCheck.IsChecked == true);
+        await SavePreferencesFromControlsAsync().ConfigureAwait(true);
+    }
+
+    private async void OnSurfaceStyleRadioChecked(object sender, RoutedEventArgs e)
+    {
+        if (!IsLoaded || _isLoadingUi || sender is not RadioButton { Tag: string tag }
+            || !Enum.TryParse<SurfaceStyle>(tag, out var parsed))
+        {
+            return;
+        }
+
+        _selectedSurfaceStyle = parsed;
+        SyncShellStyleControlsAndPreviews(LockIslandPositionCheck.IsChecked == true);
+        await SavePreferencesFromControlsAsync().ConfigureAwait(true);
+    }
+
+    private async void OnBorderStyleRadioChecked(object sender, RoutedEventArgs e)
+    {
+        if (!IsLoaded || _isLoadingUi || sender is not RadioButton { Tag: string tag }
+            || !Enum.TryParse<IslandBorderStyle>(tag, out var parsed))
+        {
+            return;
+        }
+
+        _selectedBorderStyle = parsed;
+        SyncShellStyleControlsAndPreviews(LockIslandPositionCheck.IsChecked == true);
+        await SavePreferencesFromControlsAsync().ConfigureAwait(true);
+    }
+
+    private async void OnAppearanceLockPositionChanged(object sender, RoutedEventArgs e)
+    {
+        if (!IsLoaded || _isLoadingUi)
+        {
+            return;
+        }
+
+        SyncShellStyleControlsAndPreviews(AppearanceLockPositionCheck.IsChecked == true);
+        await SavePreferencesFromControlsAsync().ConfigureAwait(true);
     }
 
     private async void OnGeneralCheckChanged(object sender, RoutedEventArgs e)
@@ -576,12 +1187,47 @@ public partial class SettingsWindow : Window
         }
 
         var startWithWindows = StartWithWindowsCheck.IsChecked == true;
-        if (_startupAdapter is not null)
+        try
         {
-            await _startupAdapter.SetEnabledAsync(startWithWindows).ConfigureAwait(true);
+            if (_startupAdapter is not null)
+            {
+                var appliedState = await _startupAdapter.SetEnabledAsync(startWithWindows).ConfigureAwait(true);
+                if (startWithWindows && !appliedState)
+                {
+                    RevertStartupCheck(enabled: false, "Startup blocked by Windows settings or policy", "Could not enable launch at sign-in");
+                    return;
+                }
+            }
+
+            StartupModeStatusText.Text = _startupAdapter?.UsesPackagedStartupTask == true
+                ? "Windows packaged StartupTask"
+                : "Windows per-user Run key";
+            await SavePreferencesFromControlsAsync().ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            RevertStartupCheck(
+                _preferencesService.Current.StartWithWindows,
+                $"Startup update failed: {ex.Message}",
+                "Failed to update Windows startup setting");
+        }
+    }
+
+    private void RevertStartupCheck(bool enabled, string modeStatus, string footerStatus)
+    {
+        var previousSync = _isLoadingUi;
+        _isLoadingUi = true;
+        try
+        {
+            StartWithWindowsCheck.IsChecked = enabled;
+        }
+        finally
+        {
+            _isLoadingUi = previousSync;
         }
 
-        await SavePreferencesFromControlsAsync().ConfigureAwait(true);
+        StartupModeStatusText.Text = modeStatus;
+        StatusFooterText.Text = footerStatus;
     }
 
     private async void OnPresetTileClicked(object sender, RoutedEventArgs e)
@@ -592,7 +1238,7 @@ public partial class SettingsWindow : Window
         }
 
         await _appearanceManager.ApplyPresetAsync(presetId).ConfigureAwait(true);
-        StatusFooterText.Text = $"Applied preset '{_presetManager.FindById(presetId)?.Name ?? presetId}'.";
+        StatusFooterText.Text = $"Applied '{_presetManager.FindById(presetId)?.Name ?? presetId}'";
     }
 
     private async void OnDuplicatePresetClicked(object sender, RoutedEventArgs e)
@@ -600,7 +1246,7 @@ public partial class SettingsWindow : Window
         var activeId = _appearanceManager.CurrentCommitted.ActivePresetId;
         var duplicated = await _presetManager.DuplicatePresetAsync(activeId).ConfigureAwait(true);
         await _appearanceManager.ApplyPresetAsync(duplicated.PresetId).ConfigureAwait(true);
-        StatusFooterText.Text = $"Created custom preset '{duplicated.Name}'.";
+        StatusFooterText.Text = $"Created '{duplicated.Name}'";
     }
 
     private async void OnSaveNewPresetClicked(object sender, RoutedEventArgs e)
@@ -611,7 +1257,7 @@ public partial class SettingsWindow : Window
             current.CollapsedTokens,
             current.ExpandedTokens).ConfigureAwait(true);
         await _appearanceManager.ApplyPresetAsync(created.PresetId).ConfigureAwait(true);
-        StatusFooterText.Text = $"Saved preset '{created.Name}'.";
+        StatusFooterText.Text = $"Saved '{created.Name}'";
     }
 
     private async void OnRenameCustomPresetClicked(object sender, RoutedEventArgs e)
@@ -627,7 +1273,7 @@ public partial class SettingsWindow : Window
         {
             var renamed = await _presetManager.RenameCustomPresetAsync(activeId, nextName).ConfigureAwait(true);
             RefreshAppearancePanel();
-            StatusFooterText.Text = $"Renamed preset to '{renamed.Name}'.";
+            StatusFooterText.Text = $"Renamed to '{renamed.Name}'";
         }
         catch (InvalidOperationException ex)
         {
@@ -642,7 +1288,7 @@ public partial class SettingsWindow : Window
         {
             await _presetManager.DeleteCustomPresetAsync(activeId).ConfigureAwait(true);
             await _appearanceManager.ApplyPresetAsync(AppearanceConfiguration.DefaultPresetId).ConfigureAwait(true);
-            StatusFooterText.Text = "Deleted custom preset and restored Midnight.";
+            StatusFooterText.Text = "Restored Midnight preset";
         }
         catch (InvalidOperationException ex)
         {
@@ -659,8 +1305,8 @@ public partial class SettingsWindow : Window
 
         await _appearanceManager.SetLinkCollapsedAndExpandedAsync(LinkCollapsedExpandedCheck.IsChecked == true).ConfigureAwait(true);
         StatusFooterText.Text = LinkCollapsedExpandedCheck.IsChecked == true
-            ? "Collapsed and expanded surfaces linked."
-            : "Collapsed and expanded surfaces unlinked.";
+            ? "Surfaces linked"
+            : "Surfaces unlinked";
     }
 
     private async void OnPerWidgetAccentsChanged(object sender, RoutedEventArgs e)
@@ -733,34 +1379,44 @@ public partial class SettingsWindow : Window
 
         dialog.ShowDialog();
         RefreshAppearancePanel();
-        if (dialog.Result?.Confirmed == true)
-        {
-            StatusFooterText.Text = $"Updated {request.DisplayName} to {dialog.Result.SelectedColor.Hex}.";
-        }
-        else
-        {
-            StatusFooterText.Text = $"Canceled edits to {request.DisplayName}.";
-        }
+        StatusFooterText.Text = dialog.Result?.Confirmed == true
+            ? $"Updated {request.DisplayName}"
+            : "Canceled color edit";
     }
 
     private async void OnResetAllAppearanceClicked(object sender, RoutedEventArgs e)
     {
         await _appearanceManager.ResetAllToDefaultsAsync().ConfigureAwait(true);
-        StatusFooterText.Text = "Restored all appearance tokens to Midnight defaults.";
+        StatusFooterText.Text = "Restored Midnight tokens";
     }
 
     private async void OnBehaviorSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (IsLoaded && !_isLoadingUi)
+        if (!IsLoaded || _isLoadingUi)
         {
-            await SavePreferencesFromControlsAsync().ConfigureAwait(true);
+            return;
         }
+
+        if (ReferenceEquals(sender, IslandStyleCombo)
+            && IslandStyleCombo.SelectedItem is ComboBoxItem { Tag: string styleTag }
+            && Enum.TryParse<IslandStyle>(styleTag, out var parsedStyle))
+        {
+            _selectedIslandStyle = parsedStyle;
+            SyncShellStyleControlsAndPreviews(LockIslandPositionCheck.IsChecked == true);
+        }
+
+        await SavePreferencesFromControlsAsync().ConfigureAwait(true);
     }
 
     private async void OnBehaviorCheckChanged(object sender, RoutedEventArgs e)
     {
         if (IsLoaded && !_isLoadingUi)
         {
+            if (ReferenceEquals(sender, LockIslandPositionCheck))
+            {
+                SyncShellStyleControlsAndPreviews(LockIslandPositionCheck.IsChecked == true);
+            }
+
             await SavePreferencesFromControlsAsync().ConfigureAwait(true);
             if (ReferenceEquals(sender, UpdatesOfflineModeCheck))
             {
@@ -787,15 +1443,15 @@ public partial class SettingsWindow : Window
             IslandFloatingTopOffsetDip = null
         };
         await _preferencesService.SaveAsync(next).ConfigureAwait(true);
-        StatusFooterText.Text = "Reset island position to top-center.";
+        StatusFooterText.Text = "Reset island position";
     }
 
     private async void OnSaveHotkeyClicked(object sender, RoutedEventArgs e)
     {
         await SavePreferencesFromControlsAsync().ConfigureAwait(true);
         StatusFooterText.Text = _hotkeyService is null
-            ? "Saved global hotkey preference."
-            : "Saved hotkey preference.";
+            ? "Saved global hotkey"
+            : "Saved hotkey";
     }
 
     private void OnConfigureWidgetClicked(object sender, RoutedEventArgs e)
@@ -836,12 +1492,12 @@ public partial class SettingsWindow : Window
         (ordered[index], ordered[nextIndex]) = (ordered[nextIndex], ordered[index]);
         await _widgetCoordinator.UpdateOrderAsync(ordered).ConfigureAwait(true);
         await RefreshWidgetsPanelAsync().ConfigureAwait(true);
-        StatusFooterText.Text = $"Reordered widget '{widgetId}'.";
+        StatusFooterText.Text = $"Reordered '{widgetId}'";
     }
 
-    private async void OnToggleWidgetClicked(object sender, RoutedEventArgs e)
+    private async void OnToggleWidgetSwitchClicked(object sender, RoutedEventArgs e)
     {
-        if (_widgetCoordinator is null || sender is not Button { Tag: string widgetId })
+        if (_widgetCoordinator is null || sender is not CheckBox { Tag: string widgetId })
         {
             return;
         }
@@ -864,14 +1520,14 @@ public partial class SettingsWindow : Window
 
         await _widgetCoordinator.ResetSettingsAsync(widgetId).ConfigureAwait(true);
         await RefreshWidgetsPanelAsync().ConfigureAwait(true);
-        StatusFooterText.Text = $"Reset widget settings for '{widgetId}'.";
+        StatusFooterText.Text = $"Reset '{widgetId}'";
     }
 
     private async void OnResetPreferencesClicked(object sender, RoutedEventArgs e)
     {
         await _preferencesService.ResetToDefaultsAsync().ConfigureAwait(true);
         RefreshPreferencesPanels();
-        StatusFooterText.Text = "Reset preferences to defaults.";
+        StatusFooterText.Text = "Reset preferences";
     }
 
     private async void OnDeveloperChanged(object sender, RoutedEventArgs e)
@@ -887,7 +1543,7 @@ public partial class SettingsWindow : Window
         var rawUrl = OpenCodeEndpointBox.Text?.Trim();
         if (!string.IsNullOrWhiteSpace(rawUrl) && !IsValidLoopbackEndpoint(rawUrl))
         {
-            OpenCodeUrlValidationText.Text = "Endpoint URL must use http://localhost:* or http://127.0.0.1:* for local-only security.";
+            OpenCodeUrlValidationText.Text = "Endpoint URL must use http://localhost:* or http://127.0.0.1:* for local-only security";
             OpenCodeUrlValidationText.Visibility = Visibility.Visible;
             return;
         }
@@ -899,8 +1555,8 @@ public partial class SettingsWindow : Window
         OpenCodePasswordBox.Password = string.Empty;
         RefreshPreferencesPanels();
         StatusFooterText.Text = string.IsNullOrEmpty(newPassword)
-            ? "Saved developer integration settings."
-            : "Saved developer settings with DPAPI-encrypted OpenCode password.";
+            ? "Saved developer settings"
+            : "Saved DPAPI password";
     }
 
     private async void OnClearOpenCodePasswordClicked(object sender, RoutedEventArgs e)
@@ -908,7 +1564,7 @@ public partial class SettingsWindow : Window
         await SavePreferencesFromControlsAsync(clearOpenCodePassword: true).ConfigureAwait(true);
         OpenCodePasswordBox.Password = string.Empty;
         RefreshPreferencesPanels();
-        StatusFooterText.Text = "Cleared saved OpenCode server password.";
+        StatusFooterText.Text = "Cleared OpenCode password";
     }
 
     private async void OnCheckForUpdatesClicked(object sender, RoutedEventArgs e)
@@ -962,7 +1618,7 @@ public partial class SettingsWindow : Window
         await SavePreferencesFromControlsAsync(newLicenseKey: key).ConfigureAwait(true);
         LicenseKeyBox.Password = string.Empty;
         RefreshPreferencesPanels();
-        StatusFooterText.Text = "Saved DPAPI-protected license key.";
+        StatusFooterText.Text = "Saved license key";
     }
 
     private async void OnClearLicenseClicked(object sender, RoutedEventArgs e)
@@ -979,30 +1635,37 @@ public partial class SettingsWindow : Window
         await SavePreferencesFromControlsAsync(clearLicenseKey: true).ConfigureAwait(true);
         LicenseKeyBox.Password = string.Empty;
         RefreshPreferencesPanels();
-        StatusFooterText.Text = "Cleared license key.";
+        StatusFooterText.Text = "Cleared license key";
     }
 
     private void OnRefreshLogsClicked(object sender, RoutedEventArgs e)
     {
         RefreshDiagnosticsPanel();
-        StatusFooterText.Text = "Refreshed sanitized diagnostic logs.";
+        StatusFooterText.Text = "Refreshed logs";
     }
 
     private void OnClearLogsClicked(object sender, RoutedEventArgs e)
     {
         _diagnosticLogService.ClearLogs();
         RefreshDiagnosticsPanel();
-        StatusFooterText.Text = "Cleared diagnostic log files.";
+        StatusFooterText.Text = "Cleared logs";
     }
 
     private void OnExportDiagnosticsClicked(object sender, RoutedEventArgs e)
     {
-        var exportDir = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "Shima",
-            "diagnostics");
-        var bundlePath = _diagnosticLogService.ExportRedactedBundle(exportDir);
-        StatusFooterText.Text = $"Exported sanitized bundle: {Path.GetFileName(bundlePath)}";
+        try
+        {
+            var exportDir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "Shima",
+                "diagnostics");
+            var bundlePath = _diagnosticLogService.ExportRedactedBundle(exportDir);
+            StatusFooterText.Text = $"Exported {Path.GetFileName(bundlePath)}";
+        }
+        catch (Exception ex)
+        {
+            StatusFooterText.Text = $"Export failed: {ex.Message}";
+        }
     }
 
     private async Task SavePreferencesFromControlsAsync(
@@ -1019,13 +1682,6 @@ public partial class SettingsWindow : Window
             mode = parsedMode;
         }
 
-        var islandStyle = IslandStyle.DockedNotch;
-        if (IslandStyleCombo.SelectedItem is ComboBoxItem { Tag: string styleTag }
-            && Enum.TryParse<IslandStyle>(styleTag, out var parsedStyle))
-        {
-            islandStyle = parsedStyle;
-        }
-
         var endpointText = OpenCodeEndpointBox.Text?.Trim();
         var safeEndpoint = string.IsNullOrWhiteSpace(endpointText)
             ? null
@@ -1036,7 +1692,10 @@ public partial class SettingsWindow : Window
             StartWithWindows = StartWithWindowsCheck.IsChecked == true,
             MonitorSelectionMode = mode,
             SpecificMonitorDeviceId = SpecificMonitorCombo.SelectedItem as string ?? current.SpecificMonitorDeviceId,
-            IslandStyle = islandStyle,
+            IslandStyle = _selectedIslandStyle,
+            DockEdge = _selectedDockEdge,
+            SurfaceStyle = _selectedSurfaceStyle,
+            BorderStyle = _selectedBorderStyle,
             LockIslandPosition = LockIslandPositionCheck.IsChecked == true,
             ExpandOnHover = ExpandOnHoverCheck.IsChecked == true,
             FullscreenBreakthroughAlerts = FullscreenBreakthroughCheck.IsChecked == true,
@@ -1053,12 +1712,20 @@ public partial class SettingsWindow : Window
             UpdatesOfflineMode = UpdatesOfflineModeCheck.IsChecked == true
         };
 
-        await _preferencesService.SaveAsync(
-            next,
-            newOpenCodeServerPassword: newOpenCodePassword,
-            clearOpenCodeServerPassword: clearOpenCodePassword,
-            newLicenseKey: newLicenseKey,
-            clearLicenseKey: clearLicenseKey).ConfigureAwait(true);
+        _savingPreferencesDepth++;
+        try
+        {
+            await _preferencesService.SaveAsync(
+                next,
+                newOpenCodeServerPassword: newOpenCodePassword,
+                clearOpenCodeServerPassword: clearOpenCodePassword,
+                newLicenseKey: newLicenseKey,
+                clearLicenseKey: clearLicenseKey).ConfigureAwait(true);
+        }
+        finally
+        {
+            _savingPreferencesDepth--;
+        }
 
         SpecificMonitorCombo.IsEnabled = mode == MonitorSelectionMode.SpecificMonitorId;
     }
@@ -1079,6 +1746,27 @@ public partial class SettingsWindow : Window
         Uri.TryCreate(url, UriKind.Absolute, out var uri)
         && uri.Scheme == Uri.UriSchemeHttp
         && uri.IsLoopback;
+
+    private void OnPowerMonitorReducedMotionChanged(object? sender, bool isReducedMotion)
+    {
+        void Apply()
+        {
+            ShimaUiProps.SetIsReducedMotion(this, isReducedMotion);
+            if (isReducedMotion)
+            {
+                SnapTabAndPreviewAnimations();
+            }
+        }
+
+        if (Dispatcher.CheckAccess())
+        {
+            Apply();
+        }
+        else
+        {
+            Dispatcher.BeginInvoke(Apply);
+        }
+    }
 
     private void OnAppearanceChanged(object? sender, AppearanceConfiguration e)
     {
@@ -1106,18 +1794,23 @@ public partial class SettingsWindow : Window
 
     private void OnPreferencesServiceChanged(object? sender, AppPreferencesSnapshot e)
     {
-        if (_isLoadingUi)
+        void ApplyPreferencesRefresh()
         {
-            return;
+            if (_isLoadingUi || _savingPreferencesDepth > 0)
+            {
+                return;
+            }
+
+            RefreshPreferencesPanels(preserveActiveInputs: true);
         }
 
         if (Dispatcher.CheckAccess())
         {
-            RefreshPreferencesPanels();
+            ApplyPreferencesRefresh();
         }
-        else
+        else if (!Dispatcher.HasShutdownStarted && !Dispatcher.HasShutdownFinished)
         {
-            Dispatcher.BeginInvoke(RefreshPreferencesPanels);
+            Dispatcher.BeginInvoke(ApplyPreferencesRefresh);
         }
     }
 
@@ -1132,10 +1825,48 @@ public partial class SettingsWindow : Window
         InboxSettingsHost.Content = null;
         ClipboardSettingsHost.Content = null;
         DeveloperSettingsHost.Content = null;
+        if (_powerMonitor is not null)
+        {
+            _powerMonitor.ReducedMotionChanged -= OnPowerMonitorReducedMotionChanged;
+        }
+
         _appearanceManager.AppearanceChanged -= OnAppearanceChanged;
         _appearanceManager.RenderedAppearanceChanged -= OnAppearanceChanged;
         _presetManager.CatalogChanged -= OnPresetCatalogChanged;
         _preferencesService.PreferencesChanged -= OnPreferencesServiceChanged;
+
+        if (_ownedWhatsNewWindow is { IsLoaded: true })
+        {
+            _ownedWhatsNewWindow.Close();
+        }
+
+        _ownedWhatsNewWindow = null;
+    }
+
+    private void OnOpenWhatsNewClicked(object sender, RoutedEventArgs e)
+    {
+        if (_openWhatsNewCallback is not null)
+        {
+            _openWhatsNewCallback();
+            return;
+        }
+
+        if (_ownedWhatsNewWindow is { IsLoaded: true })
+        {
+            if (_ownedWhatsNewWindow.WindowState == WindowState.Minimized)
+            {
+                _ownedWhatsNewWindow.WindowState = WindowState.Normal;
+            }
+
+            _ownedWhatsNewWindow.Activate();
+            return;
+        }
+
+        var currentVer = _updateService?.CurrentVersion ?? "1.1.0";
+        _ownedWhatsNewWindow = new WhatsNewWindow(_powerMonitor, _themeRenderer, currentVer);
+        _ownedWhatsNewWindow.Closed += (_, _) => _ownedWhatsNewWindow = null;
+        _ownedWhatsNewWindow.Show();
+        _ownedWhatsNewWindow.Activate();
     }
 
     private static int ParseIntOrDefault(string? text, int fallback) =>
@@ -1200,11 +1931,15 @@ public partial class SettingsWindow : Window
         string DisplayName,
         string StatusDescription,
         string ToggleActionLabel,
+        bool IsEnabledSwitch,
         bool CanConfigure,
         bool CanMoveUp,
         bool CanMoveDown,
+        Thickness TopDividerThickness,
+        Geometry? IconGeometry,
         string ConfigureLabel,
         string ConfigureButtonAutomationId,
+        string ToggleSwitchAutomationId,
         string MoveUpLabel,
         string MoveDownLabel);
 }

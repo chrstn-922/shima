@@ -1,101 +1,74 @@
 <UserControl x:Class="Shima.Widgets.Clipboard.Views.ClipboardSettingsView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             UseLayoutRounding="True"
+             SnapsToDevicePixels="True"
              AutomationProperties.Name="Clipboard widget settings">
-    <UserControl.Resources>
-        <Style x:Key="ClipboardSettingsCardStyle" TargetType="Border">
-            <Setter Property="Background" Value="{DynamicResource SurfaceSettingsCard}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource SettingsBorderSubtle}" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="10" />
-            <Setter Property="Padding" Value="16" />
-            <Setter Property="Margin" Value="0,0,0,12" />
-        </Style>
-
-        <Style x:Key="ClipboardSettingsButtonStyle" TargetType="Button">
-            <Setter Property="Background" Value="{DynamicResource SurfaceSettingsInput}" />
-            <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource SettingsBorderSubtle}" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="Padding" Value="10,5" />
-            <Setter Property="FontFamily" Value="{DynamicResource ShimaFontFamily}" />
-            <Setter Property="FontSize" Value="12" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="BtnBorder"
-                                Background="{TemplateBinding Background}"
-                                BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="6"
-                                Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="BtnBorder" Property="Background" Value="{DynamicResource SettingsNavSelected}" />
-                            </Trigger>
-                            <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter TargetName="BtnBorder" Property="BorderBrush" Value="{DynamicResource FocusRingBrush}" />
-                                <Setter TargetName="BtnBorder" Property="BorderThickness" Value="2" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-    </UserControl.Resources>
-
     <StackPanel>
-        <Border Style="{StaticResource ClipboardSettingsCardStyle}">
+        <Border Style="{DynamicResource ShimaSettingsCardStyle}">
             <StackPanel>
-                <DockPanel LastChildFill="False" Margin="0,0,0,10">
-                    <TextBlock DockPanel.Dock="Left"
-                               Text="Clipboard history controls"
-                               VerticalAlignment="Center"
-                               FontFamily="{DynamicResource ShimaFontFamily}"
-                               FontSize="14"
-                               FontWeight="SemiBold"
-                               Foreground="{DynamicResource TextPrimary}" />
+                <Grid Margin="0,0,0,16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Margin="0,0,16,0">
+                        <TextBlock Text="Clipboard history controls"
+                                   FontFamily="{DynamicResource ShimaFontFamily}"
+                                   FontSize="15"
+                                   FontWeight="Medium"
+                                   Foreground="{DynamicResource SettingsTextPrimary}" />
+                        <TextBlock Text="Image capture, monitoring pause, and password-manager exclusions"
+                                   Margin="0,4,0,0"
+                                   FontFamily="{DynamicResource ShimaFontFamily}"
+                                   FontSize="13"
+                                   Foreground="{DynamicResource SettingsTextMuted}"
+                                   TextWrapping="Wrap" />
+                    </StackPanel>
 
-                    <Button DockPanel.Dock="Right"
+                    <Button Grid.Column="1"
                             Content="Reset defaults"
-                            Style="{StaticResource ClipboardSettingsButtonStyle}"
+                            VerticalAlignment="Top"
+                            Style="{DynamicResource ShimaActionButtonStyle}"
                             Click="OnResetDefaultsClicked"
                             AutomationProperties.AutomationId="ClipboardResetDefaultsButton" />
-                </DockPanel>
+                </Grid>
 
                 <CheckBox x:Name="CaptureImagesCheck"
+                          Style="{DynamicResource ShimaToggleSwitchStyle}"
                           Content="Capture copied bitmap and PNG images (up to 10 MB)"
                           IsChecked="{Binding CaptureImages, Mode=OneWay}"
-                          Foreground="{DynamicResource TextPrimary}"
-                          Margin="0,0,0,8"
+                          Margin="0,0,0,12"
                           Checked="OnCaptureImagesToggled"
                           Unchecked="OnCaptureImagesToggled"
                           AutomationProperties.AutomationId="ClipboardCaptureImagesCheck" />
 
-                <CheckBox x:Name="PauseClipboardCheck"
-                          Content="Pause clipboard monitoring"
-                          IsChecked="{Binding IsPaused, Mode=OneWay}"
-                          Foreground="{DynamicResource TextPrimary}"
-                          Margin="0,0,0,10"
-                          Checked="OnPauseToggled"
-                          Unchecked="OnPauseToggled"
-                          AutomationProperties.AutomationId="ClipboardPauseCheck" />
+                <Border Style="{DynamicResource ShimaSettingRowBorderStyle}">
+                    <CheckBox x:Name="PauseClipboardCheck"
+                              Style="{DynamicResource ShimaToggleSwitchStyle}"
+                              Content="Pause clipboard monitoring"
+                              IsChecked="{Binding IsPaused, Mode=OneWay}"
+                              Checked="OnPauseToggled"
+                              Unchecked="OnPauseToggled"
+                              AutomationProperties.AutomationId="ClipboardPauseCheck" />
+                </Border>
 
-                <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
-                    <Button Content="Clear unpinned history now"
-                            Style="{StaticResource ClipboardSettingsButtonStyle}"
-                            Click="OnClearUnpinnedClicked"
-                            AutomationProperties.AutomationId="ClipboardSettingsClearUnpinnedButton" />
-                </StackPanel>
+                <Border Style="{DynamicResource ShimaSettingRowBorderStyle}" Padding="0,12,0,0">
+                    <StackPanel>
+                        <Button HorizontalAlignment="Left"
+                                Content="Clear unpinned history"
+                                Style="{DynamicResource ShimaActionButtonStyle}"
+                                Margin="0,0,0,10"
+                                Click="OnClearUnpinnedClicked"
+                                AutomationProperties.AutomationId="ClipboardSettingsClearUnpinnedButton" />
 
-                <TextBlock FontFamily="{DynamicResource ShimaFontFamily}"
-                           FontSize="11.5"
-                           Foreground="{DynamicResource TextMuted}"
-                           TextWrapping="Wrap"
-                           Text="Password-manager privacy active: items carrying ExcludeClipboardContentFromMonitorProcessing, CanIncludeInClipboardHistory = 0, or Clipboard Viewer Ignore are automatically excluded." />
+                        <TextBlock FontFamily="{DynamicResource ShimaFontFamily}"
+                                   FontSize="12"
+                                   Foreground="{DynamicResource SettingsTextMuted}"
+                                   TextWrapping="Wrap"
+                                   Text="Password-manager privacy active: items carrying ExcludeClipboardContentFromMonitorProcessing, CanIncludeInClipboardHistory = 0, or Clipboard Viewer Ignore are excluded" />
+                    </StackPanel>
+                </Border>
             </StackPanel>
         </Border>
     </StackPanel>

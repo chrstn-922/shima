@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.RegularExpressions;
 using Shima.Core.Contracts;
+using Shima.Core.Shell;
 using Shima.Infrastructure.Storage;
 
 namespace Shima.Infrastructure.Configuration;
@@ -93,6 +94,7 @@ public sealed class AppPreferencesService : IAppPreferencesService
             IslandStyle = Enum.IsDefined(snapshot.IslandStyle) ? snapshot.IslandStyle : IslandStyle.DockedNotch,
             DockEdge = Enum.IsDefined(snapshot.DockEdge) ? snapshot.DockEdge : ScreenEdge.Top,
             SurfaceStyle = Enum.IsDefined(snapshot.SurfaceStyle) ? snapshot.SurfaceStyle : SurfaceStyle.SolidDark,
+            BorderStyle = Enum.IsDefined(snapshot.BorderStyle) ? snapshot.BorderStyle : IslandBorderStyle.Classic,
             LockIslandPosition = snapshot.LockIslandPosition,
             IslandOffsetXDip = double.IsFinite(snapshot.IslandOffsetXDip) ? snapshot.IslandOffsetXDip : 0.0,
             IslandFloatingTopOffsetDip = snapshot.IslandFloatingTopOffsetDip is { } floatingTop && double.IsFinite(floatingTop)
@@ -114,7 +116,8 @@ public sealed class AppPreferencesService : IAppPreferencesService
                 : snapshot.OpenCodeEndpointUrl.Trim(),
             OpenCodeServerPassword = protectedPassword,
             UpdatesOfflineMode = snapshot.UpdatesOfflineMode,
-            LicenseState = protectedLicense
+            LicenseState = protectedLicense,
+            LastSeenWhatsNewVersion = WhatsNewVersionGate.NormalizeVersion(snapshot.LastSeenWhatsNewVersion)
         };
 
         await _store.SaveAsync(nextRaw).ConfigureAwait(false);
@@ -205,6 +208,7 @@ public sealed class AppPreferencesService : IAppPreferencesService
         IslandStyle = raw.IslandStyle,
         DockEdge = raw.DockEdge,
         SurfaceStyle = raw.SurfaceStyle,
+        BorderStyle = raw.BorderStyle,
         LockIslandPosition = raw.LockIslandPosition,
         IslandOffsetXDip = raw.IslandOffsetXDip,
         IslandFloatingTopOffsetDip = raw.IslandFloatingTopOffsetDip,
@@ -222,7 +226,8 @@ public sealed class AppPreferencesService : IAppPreferencesService
         OpenCodeEndpointUrl = raw.OpenCodeEndpointUrl,
         HasOpenCodeServerPassword = raw.OpenCodeServerPassword is { Length: > 0 },
         UpdatesOfflineMode = raw.UpdatesOfflineMode,
-        HasLicenseKey = raw.LicenseState is { Length: > 0 }
+        HasLicenseKey = raw.LicenseState is { Length: > 0 },
+        LastSeenWhatsNewVersion = WhatsNewVersionGate.NormalizeVersion(raw.LastSeenWhatsNewVersion)
     };
 
     private static TargetMonitorMode ToTargetMode(MonitorSelectionMode mode) => mode switch

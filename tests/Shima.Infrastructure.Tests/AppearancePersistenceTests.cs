@@ -245,6 +245,7 @@ public sealed class AppearancePersistenceTests : TempDirectoryTest
         await service.InitializeAsync();
 
         service.Current.IslandStyle.Should().Be(IslandStyle.DockedNotch);
+        service.Current.BorderStyle.Should().Be(IslandBorderStyle.Classic);
         service.Current.LockIslandPosition.Should().BeFalse();
         service.Current.IslandOffsetXDip.Should().Be(0.0);
         service.Current.IslandFloatingTopOffsetDip.Should().BeNull();
@@ -252,6 +253,7 @@ public sealed class AppearancePersistenceTests : TempDirectoryTest
         await service.SaveAsync(service.Current with
         {
             IslandStyle = IslandStyle.FloatingPill,
+            BorderStyle = IslandBorderStyle.AuroraGlow,
             LockIslandPosition = true,
             IslandOffsetXDip = -245.5,
             IslandFloatingTopOffsetDip = 84.25
@@ -260,25 +262,46 @@ public sealed class AppearancePersistenceTests : TempDirectoryTest
         var restarted = new AppPreferencesService(new AppPreferencesStore(new AtomicConfigStore<AppPreferences>(Root)), dpapi);
         await restarted.InitializeAsync();
         restarted.Current.IslandStyle.Should().Be(IslandStyle.FloatingPill);
+        restarted.Current.BorderStyle.Should().Be(IslandBorderStyle.AuroraGlow);
         restarted.Current.LockIslandPosition.Should().BeTrue();
         restarted.Current.IslandOffsetXDip.Should().BeApproximately(-245.5, 0.001);
         restarted.Current.IslandFloatingTopOffsetDip.Should().BeApproximately(84.25, 0.001);
 
-        // NaN/Negative normalization check
+        await restarted.SaveAsync(restarted.Current with { BorderStyle = IslandBorderStyle.ThinMono });
+        var restartedMono = new AppPreferencesService(new AppPreferencesStore(new AtomicConfigStore<AppPreferences>(Root)), dpapi);
+        await restartedMono.InitializeAsync();
+        restartedMono.Current.BorderStyle.Should().Be(IslandBorderStyle.ThinMono);
+
+        // NaN/Negative/Invalid enum normalization check
         var normalized = AppPreferencesStore.Normalize(new AppPreferences
         {
             IslandStyle = (IslandStyle)999,
+            BorderStyle = (IslandBorderStyle)999,
             IslandOffsetXDip = double.NaN,
             IslandFloatingTopOffsetDip = -42.0
         });
         normalized.IslandStyle.Should().Be(IslandStyle.DockedNotch);
+        normalized.BorderStyle.Should().Be(IslandBorderStyle.Classic);
         normalized.IslandOffsetXDip.Should().Be(0.0);
         normalized.IslandFloatingTopOffsetDip.Should().Be(0.0);
 
         await restarted.ResetToDefaultsAsync();
         restarted.Current.IslandStyle.Should().Be(IslandStyle.DockedNotch);
+        restarted.Current.BorderStyle.Should().Be(IslandBorderStyle.Classic);
         restarted.Current.LockIslandPosition.Should().BeFalse();
         restarted.Current.IslandOffsetXDip.Should().Be(0.0);
         restarted.Current.IslandFloatingTopOffsetDip.Should().BeNull();
+        restarted.Current.LastSeenWhatsNewVersion.Should().BeEmpty();
+
+        // Verify LastSeenWhatsNewVersion persistence, normalization, and single-trigger gating
+        WhatsNewVersionGate.ShouldShowWhatsNew("1.1.0.0", restarted.Current.LastSeenWhatsNewVersion).Should().BeTrue();
+        await restarted.SaveAsync(restarted.Current with { LastSeenWhatsNewVersion = "v1.1.0.0" });
+        restarted.Current.LastSeenWhatsNewVersion.Should().Be("1.1.0");
+
+        var reloadedWhatsNew = new AppPreferencesService(new AppPreferencesStore(new AtomicConfigStore<AppPreferences>(Root)), dpapi);
+        await reloadedWhatsNew.InitializeAsync();
+        reloadedWhatsNew.Current.LastSeenWhatsNewVersion.Should().Be("1.1.0");
+        WhatsNewVersionGate.ShouldShowWhatsNew("1.1.0.0", reloadedWhatsNew.Current.LastSeenWhatsNewVersion).Should().BeFalse();
+        WhatsNewVersionGate.ShouldShowWhatsNew("1.2.0", reloadedWhatsNew.Current.LastSeenWhatsNewVersion).Should().BeTrue();
     }
 }

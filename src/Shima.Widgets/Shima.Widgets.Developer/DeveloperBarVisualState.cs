@@ -13,3 +13,11 @@ public enum DeveloperBarVisualState
     Finished,
     ErrorFailed
 }
+
+public enum FinishedHoldPhase
+{
+    None = 0,
+    Steady = 1,
+    Blinking = 2,
+    Collapsing = 3
+}

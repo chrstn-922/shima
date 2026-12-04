@@ -11,6 +11,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Shima.Core\Shima.Core.csproj" />
+    <ProjectReference Include="..\Shima.Widgets\Shima.Widgets.NowPlaying\Shima.Widgets.NowPlaying.csproj" />
   </ItemGroup>
 
   <ItemGroup>

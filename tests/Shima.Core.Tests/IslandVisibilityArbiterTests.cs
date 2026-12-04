@@ -267,6 +267,23 @@ public sealed class IslandVisibilityArbiterTests
         manager.CompactActiveWidgetId.Should().Be("shima.music");
         manager.CompactCompanionWidgetId.Should().Be("shima.developer");
 
+        // CompanionOnly holds bottom companion alongside Normal primary, and collapses cleanly when alone
+        manager.SetCompactActive("shima.developer", isActive: true, badgeText: "Agent finished", CompactPillPriority.CompanionOnly);
+        manager.CurrentState.Should().Be(IslandShellState.Active);
+        manager.CompactActiveWidgetId.Should().Be("shima.music");
+        manager.CompactCompanionWidgetId.Should().Be("shima.developer");
+
+        manager.SetCompactActive("shima.music", isActive: false, badgeText: null, CompactPillPriority.Normal);
+        manager.CurrentState.Should().Be(IslandShellState.Collapsed);
+        manager.CompactActiveWidgetId.Should().BeNull();
+        manager.CompactCompanionWidgetId.Should().BeNull();
+
+        // Resuming media restores CompanionOnly onto bottom companion slot
+        manager.SetCompactActive("shima.music", isActive: true, badgeText: "Midnight City", CompactPillPriority.Normal);
+        manager.CurrentState.Should().Be(IslandShellState.Active);
+        manager.CompactActiveWidgetId.Should().Be("shima.music");
+        manager.CompactCompanionWidgetId.Should().Be("shima.developer");
+
         // Developer goes Idle -> companion clears while Media stays active
         var countBeforeIdle = compactEvents;
         manager.SetCompactActive("shima.developer", isActive: false, badgeText: null, CompactPillPriority.Background);

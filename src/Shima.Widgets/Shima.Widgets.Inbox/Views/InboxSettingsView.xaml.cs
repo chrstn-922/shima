@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 
 namespace Shima.Widgets.Inbox.Views;
 
@@ -14,35 +15,50 @@ public partial class InboxSettingsView : UserControl
         _viewModel = viewModel ?? throw new ArgumentNullException(nameof(viewModel));
         DataContext = _viewModel;
 
-        _isLoading = true;
         InitializeComponent();
         SyncControlsFromViewModel();
-        _isLoading = false;
-        _viewModel.SettingsChanged += (_, _) =>
-        {
-            void Apply()
-            {
-                _isLoading = true;
-                SyncControlsFromViewModel();
-                _isLoading = false;
-            }
 
-            if (Dispatcher.CheckAccess())
-            {
-                Apply();
-            }
-            else
-            {
-                Dispatcher.BeginInvoke(Apply);
-            }
-        };
+        Loaded += OnLoaded;
+        Unloaded += OnUnloaded;
     }
+
+    private void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        _viewModel.SettingsChanged -= OnViewModelSettingsChanged;
+        _viewModel.SettingsChanged += OnViewModelSettingsChanged;
+        SyncControlsFromViewModel();
+    }
+
+    private void OnUnloaded(object sender, RoutedEventArgs e)
+    {
+        _viewModel.SettingsChanged -= OnViewModelSettingsChanged;
+    }
+
+    private void OnViewModelSettingsChanged(object? sender, EventArgs e) => SyncControlsFromViewModel();
 
     private void SyncControlsFromViewModel()
     {
-        MaskBodyCheck.IsChecked = _viewModel.MaskNotificationBodyInPopups;
-        PreviewDurationBox.Text = _viewModel.PreviewDurationSeconds.ToString(CultureInfo.InvariantCulture);
-        ExcludedAppsBox.Text = _viewModel.ExcludedAppsInputText;
+        if (!Dispatcher.CheckAccess())
+        {
+            if (!Dispatcher.HasShutdownStarted && !Dispatcher.HasShutdownFinished)
+            {
+                Dispatcher.BeginInvoke(SyncControlsFromViewModel);
+            }
+
+            return;
+        }
+
+        _isLoading = true;
+        try
+        {
+            MaskBodyCheck.SetCurrentValue(ToggleButton.IsCheckedProperty, _viewModel.MaskNotificationBodyInPopups);
+            PreviewDurationBox.Text = _viewModel.PreviewDurationSeconds.ToString(CultureInfo.InvariantCulture);
+            ExcludedAppsBox.Text = _viewModel.ExcludedAppsInputText;
+        }
+        finally
+        {
+            _isLoading = false;
+        }
     }
 
     private void OnOpenWindowsSettingsClicked(object sender, RoutedEventArgs e) =>

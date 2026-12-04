@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 
 namespace Shima.Widgets.NowPlaying.Views;
 
@@ -13,23 +14,42 @@ public partial class NowPlayingSettingsView : UserControl
         _viewModel = viewModel ?? throw new ArgumentNullException(nameof(viewModel));
         InitializeComponent();
         DataContext = _viewModel;
-        _viewModel.SettingsChanged += (_, _) => SyncCheckBoxes();
-        Loaded += (_, _) => SyncCheckBoxes();
+        SyncCheckBoxes();
+        Loaded += OnLoaded;
+        Unloaded += OnUnloaded;
     }
+
+    private void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        _viewModel.SettingsChanged -= OnViewModelSettingsChanged;
+        _viewModel.SettingsChanged += OnViewModelSettingsChanged;
+        SyncCheckBoxes();
+    }
+
+    private void OnUnloaded(object sender, RoutedEventArgs e)
+    {
+        _viewModel.SettingsChanged -= OnViewModelSettingsChanged;
+    }
+
+    private void OnViewModelSettingsChanged(object? sender, EventArgs e) => SyncCheckBoxes();
 
     private void SyncCheckBoxes()
     {
         if (!Dispatcher.CheckAccess())
         {
-            Dispatcher.BeginInvoke(SyncCheckBoxes);
+            if (!Dispatcher.HasShutdownStarted && !Dispatcher.HasShutdownFinished)
+            {
+                Dispatcher.BeginInvoke(SyncCheckBoxes);
+            }
+
             return;
         }
 
         _syncing = true;
         try
         {
-            ShowCompactPillCheck.IsChecked = _viewModel.ShowCompactActivePill;
-            ShowCompactArtCheck.IsChecked = _viewModel.ShowAlbumArtInCompactPill;
+            ShowCompactPillCheck.SetCurrentValue(ToggleButton.IsCheckedProperty, _viewModel.ShowCompactActivePill);
+            ShowCompactArtCheck.SetCurrentValue(ToggleButton.IsCheckedProperty, _viewModel.ShowAlbumArtInCompactPill);
         }
         finally
         {

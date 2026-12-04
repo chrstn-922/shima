@@ -1,6 +1,11 @@
+using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using Shima.Core.Contracts;
 using Windows.Media.Control;
+using Windows.Win32;
+using Windows.Win32.Foundation;
+using Windows.Win32.UI.WindowsAndMessaging;
 
 namespace Shima.WindowsInterop.Media;
 
@@ -481,6 +486,7 @@ public sealed class MediaSessionAdapter : IMediaSessionAdapter
     private readonly IMediaSessionSource _source;
     private readonly ILogger? _logger;
     private readonly Func<DateTimeOffset> _utcNowProvider;
+    private readonly Func<string, string?> _browserWindowTitleResolver;
     private readonly object _sync = new();
     private readonly SemaphoreSlim _refreshGate = new(1, 1);
 
@@ -493,18 +499,20 @@ public sealed class MediaSessionAdapter : IMediaSessionAdapter
     private bool _disposed;
 
     public MediaSessionAdapter(ILogger? logger = null)
-        : this(new WinRtMediaSessionSource(), logger, null)
+        : this(new WinRtMediaSessionSource(), logger, null, null)
     {
     }
 
     internal MediaSessionAdapter(
         IMediaSessionSource source,
         ILogger? logger = null,
-        Func<DateTimeOffset>? utcNowProvider = null)
+        Func<DateTimeOffset>? utcNowProvider = null,
+        Func<string, string?>? browserWindowTitleResolver = null)
     {
         _source = source ?? throw new ArgumentNullException(nameof(source));
         _logger = logger;
         _utcNowProvider = utcNowProvider ?? (() => DateTimeOffset.UtcNow);
+        _browserWindowTitleResolver = browserWindowTitleResolver ?? ResolveActiveBrowserWindowTitle;
     }
 
     public MediaSessionSnapshot? CurrentSession
@@ -831,10 +839,15 @@ public sealed class MediaSessionAdapter : IMediaSessionAdapter
             : (rawPos < TimeSpan.Zero ? TimeSpan.Zero : rawPos);
 
         var updatedUtc = timeline?.LastUpdatedUtc ?? _utcNowProvider();
+        var sourceAppId = handle.SourceAppId ?? string.Empty;
+        var sourceWindowTitle = MediaSourceNameResolver.TryGetBrowserInfo(sourceAppId, out _, out _)
+            ? SafeResolveBrowserWindowTitle(sourceAppId)
+            : null;
 
         var snapshot = new MediaSessionSnapshot
         {
-            SourceAppId = handle.SourceAppId ?? string.Empty,
+            SourceAppId = sourceAppId,
+            SourceWindowTitle = sourceWindowTitle,
             Title = props.Title ?? string.Empty,
             Artist = props.Artist ?? string.Empty,
             AlbumTitle = props.AlbumTitle ?? string.Empty,
@@ -876,5 +889,157 @@ public sealed class MediaSessionAdapter : IMediaSessionAdapter
         _activeHandle.TimelinePropertiesChanged -= OnHandleTimelinePropertiesChanged;
         _activeHandle.Dispose();
         _activeHandle = null;
+    }
+
+    private string? SafeResolveBrowserWindowTitle(string sourceAppId)
+    {
+        try
+        {
+            return _browserWindowTitleResolver(sourceAppId);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static unsafe string? ResolveActiveBrowserWindowTitle(string sourceAppId)
+    {
+        if (!OperatingSystem.IsWindows() ||
+            !MediaSourceNameResolver.TryGetBrowserInfo(sourceAppId, out _, out var processNames) ||
+            processNames.Length == 0)
+        {
+            return null;
+        }
+
+        var browserPids = new HashSet<uint>();
+        foreach (var procName in processNames)
+        {
+            Process[] processes;
+            try
+            {
+                processes = Process.GetProcessesByName(procName);
+            }
+            catch
+            {
+                continue;
+            }
+
+            foreach (var proc in processes)
+            {
+                try
+                {
+                    browserPids.Add((uint)proc.Id);
+                }
+                catch
+                {
+                    // Ignore transient process exit.
+                }
+                finally
+                {
+                    proc.Dispose();
+                }
+            }
+        }
+
+        if (browserPids.Count == 0)
+        {
+            return null;
+        }
+
+        // Check active foreground browser window first.
+        string? foregroundTitle = null;
+        var foregroundHwnd = PInvoke.GetForegroundWindow();
+        if (foregroundHwnd != HWND.Null && PInvoke.IsWindowVisible(foregroundHwnd))
+        {
+            uint fgPid = 0;
+            _ = PInvoke.GetWindowThreadProcessId(foregroundHwnd, &fgPid);
+            if (browserPids.Contains(fgPid))
+            {
+                foregroundTitle = ReadWindowTitle(foregroundHwnd.Value);
+                if (!string.IsNullOrWhiteSpace(foregroundTitle) &&
+                    foregroundTitle.Contains("YouTube", StringComparison.OrdinalIgnoreCase))
+                {
+                    return foregroundTitle;
+                }
+            }
+        }
+
+        var state = new BrowserWindowSearchState(browserPids);
+        var gcHandle = GCHandle.Alloc(state);
+        try
+        {
+            PInvoke.EnumWindows(EnumBrowserWindowsCallback, new LPARAM(GCHandle.ToIntPtr(gcHandle)));
+        }
+        finally
+        {
+            gcHandle.Free();
+        }
+
+        return state.YouTubeMusicTitle
+            ?? state.YouTubeTitle
+            ?? (!string.IsNullOrWhiteSpace(foregroundTitle) ? foregroundTitle : state.FallbackTitle);
+    }
+
+    private static unsafe BOOL EnumBrowserWindowsCallback(HWND hwnd, LPARAM lParam)
+    {
+        var state = (BrowserWindowSearchState?)GCHandle.FromIntPtr(lParam.Value).Target;
+        if (state is null)
+        {
+            return false;
+        }
+
+        if (!PInvoke.IsWindowVisible(hwnd))
+        {
+            return true;
+        }
+
+        uint windowPid = 0;
+        _ = PInvoke.GetWindowThreadProcessId(hwnd, &windowPid);
+        if (!state.BrowserPids.Contains(windowPid))
+        {
+            return true;
+        }
+
+        var title = ReadWindowTitle(hwnd.Value);
+        if (string.IsNullOrWhiteSpace(title))
+        {
+            return true;
+        }
+
+        if (title.Contains("YouTube Music", StringComparison.OrdinalIgnoreCase))
+        {
+            state.YouTubeMusicTitle = title;
+            return false;
+        }
+
+        if (title.Contains("YouTube", StringComparison.OrdinalIgnoreCase))
+        {
+            state.YouTubeTitle ??= title;
+        }
+        else
+        {
+            state.FallbackTitle ??= title;
+        }
+
+        return true;
+    }
+
+    private static string? ReadWindowTitle(nint hwnd)
+    {
+        var buffer = new char[512];
+        var copied = GetWindowTextW(hwnd, buffer, buffer.Length);
+        return copied > 0 ? new string(buffer, 0, copied).Trim() : null;
+    }
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowTextW", CharSet = CharSet.Unicode)]
+    private static extern int GetWindowTextW(nint hWnd, [Out] char[] lpString, int nMaxCount);
+
+    private sealed class BrowserWindowSearchState(HashSet<uint> browserPids)
+    {
+        public HashSet<uint> BrowserPids { get; } = browserPids;
+        public string? YouTubeMusicTitle { get; set; }
+        public string? YouTubeTitle { get; set; }
+        public string? FallbackTitle { get; set; }
     }
 }

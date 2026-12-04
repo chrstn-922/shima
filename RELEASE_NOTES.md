@@ -1,4 +1,39 @@
-﻿# Shima v1.0.2
+﻿# Shima v1.1.0
+
+Major visual and interaction release introducing a redesigned Settings experience, Glassmorphism & Aurora + Glow island styles, pull-to-detach / push-to-dock gestures, Left/Right edge docking, Hide for Now, Now Playing waveform & source upgrades, and strict real-only Developer Activity progress with blink-and-collapse exit.
+
+## Settings Redesign
+- **Modern Settings UI:** Rebuilt Settings with grouped cards, capsule toggles, segmented selectors, unified widget settings panels, and a live miniature preview stage synced across General and Appearance.
+- **What's New showcase:** Added an interactive "What's new with Shima?" window with 6 live looping feature previews. It opens once on install or upgrade and can be reopened anytime from Settings -> About.
+- **Stability Fixes:** Resolved toggle binding issues and cross-thread dispatcher bugs across Settings and widget panels.
+
+## Island Frame & Surface Styles
+- **Surface Styles:** Choose between **Solid Dark** and **Glassmorphism** (with a full-perimeter rim and uniform fill across Docked Notch, Floating Pill, and Edge Dock).
+- **Border Presets:** Added **Classic**, **Thin Mono** (crisp `1px` monochrome outline), and **Aurora + Glow** (multi-stop gradient border with ambient outer glow) across collapsed and expanded states.
+
+## Shell Gestures & Edge Layouts
+- **Detach & Dock Gestures:** Pull-to-detach from the top bezel into Floating Pill mode and push-to-dock back into Docked Notch mode with smooth morphing.
+- **Side-edge docking (Left & Right):** Vertical collapsed/idle capsule with 90°-rotated concave flared shoulders matching the top notch, horizontal expanded panel with clean widget clearance, and matching concave previews in Settings -> Appearance and What's New.
+
+## Hide for Now & Context Menu
+- **Hide for Now:** Added a dark capsule right-click context menu, flush top/edge hidden bump, swipe-inward restore, and click-to-restore.
+- **Fixes:** Fixed right-click context menu crash and mouse capture bugs.
+
+## Now Playing Upgrades
+- **3-State 5-Bar Audio Waveform:** Animates smoothly for active music and video playback, rests statically when paused, and hides when idle.
+- **Aurora + Glow Waveform:** Waveform adopts the Aurora gradient and subtle glow when `AuroraGlow` border style is active.
+- **Live Media Source Labels:** Replaced generic `"Playing"` label in expanded Now Playing with clean SMTC source names (`Spotify`, `YouTube`, `YouTube Music`, `Apple Music`, `VLC`, `Chrome`, etc.).
+- **Album Art Clipping:** Fixed mismatched corner border peeking behind rounded album covers in compact and expanded views.
+
+## Developer Activity Progress Bar
+- **Strict Real-Only Progress & 0% Pip:** Immediate `0%` pulsing running pip (no fake/indeterminate fill), vertical side-dock support alongside Now Playing, and progress advancing only on real numeric updates (`0.0–1.0`).
+- **10s Finished Hold + Blink & Collapse:** Holds `100%` solid green pill for 10 seconds across idle collapsed pill and active companion bar, blinks smoothly during the last 3 seconds, then collapses inward to the center (`ScaleX`/`ScaleY` -> `0`) and resets cleanly. Cancels immediately on manual `×` dismiss or new task start.
+
+## UI Motion & Accessibility (Reduced Motion)
+- **UI Motion Polish:** Added smooth reduced-motion-safe transitions for the widget pager, Settings tabs/toggles/live preview, What's New window, and right-click context menu.
+- **Full Reduced Motion Propagation:** Forwarded `IsReducedMotionEnabled` across collapsed overlays and expanded widgets (`WidgetHost`), freezing waveforms, aurora shimmer, blinks, and exit animations.
+
+# Shima v1.0.2
 
 Maintenance and customization release featuring a Movable Island, Floating Pill style option, bottom-edge Developer Activity companion bar, and widget settings stability fixes.
 

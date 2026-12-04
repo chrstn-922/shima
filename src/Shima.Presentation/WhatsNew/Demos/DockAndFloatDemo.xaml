@@ -1,0 +1,135 @@
+<demos:WhatsNewDemoSceneBase x:Class="Shima.Presentation.WhatsNew.Demos.DockAndFloatDemo"
+                             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                             xmlns:demos="clr-namespace:Shima.Presentation.WhatsNew.Demos"
+                             AutomationProperties.AutomationId="DockAndFloatDemo">
+    <Border Background="{DynamicResource SettingsGlassStageBackdropBrush}"
+            BorderBrush="{DynamicResource SettingsBorderSubtle}"
+            BorderThickness="1"
+            CornerRadius="{DynamicResource CornerRadiusCard}"
+            ClipToBounds="True">
+        <Viewbox Stretch="Uniform" Margin="20">
+            <Grid Width="640" Height="320">
+                <!-- Miniature desktop screen bezel with generous inner clearance -->
+                <Border Width="540"
+                        Height="248"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Top"
+                        Margin="0,12,0,0"
+                        Background="{DynamicResource SurfaceSettingsInput}"
+                        BorderBrush="{DynamicResource SettingsBorderSubtle}"
+                        BorderThickness="1.5"
+                        CornerRadius="14"
+                        ClipToBounds="True">
+                    <Canvas Width="540" Height="248">
+                        <!-- Subtle top bezel guide line -->
+                        <Border Width="540"
+                                Height="1"
+                                Canvas.Left="0"
+                                Canvas.Top="0"
+                                Background="{DynamicResource SettingsHairlineHighlight}" />
+
+                        <!-- Moving island container (uses real ConcaveNotchGeometryBuilder morph contours) -->
+                        <Grid x:Name="IslandMover"
+                              Width="180"
+                              Height="34"
+                              Canvas.Left="180"
+                              Canvas.Top="0">
+                            <Path x:Name="IslandGlowPath"
+                                  Fill="Transparent"
+                                  Stroke="{DynamicResource BorderAuroraGlow}"
+                                  StrokeThickness="3"
+                                  Opacity="0"
+                                  Stretch="None"
+                                  IsHitTestVisible="False" />
+                            <Path x:Name="IslandShapePath"
+                                  Fill="{DynamicResource SurfaceCollapsed}"
+                                  Stroke="{DynamicResource BorderAuroraGlow}"
+                                  StrokeThickness="1.5"
+                                  Stretch="None" />
+                            <StackPanel x:Name="HorizontalContent"
+                                        Orientation="Horizontal"
+                                        HorizontalAlignment="Center"
+                                        VerticalAlignment="Center">
+                                <Ellipse Width="7"
+                                         Height="7"
+                                         Fill="{DynamicResource AgentStatusWorkingBrush}"
+                                         Margin="0,0,7,0"
+                                         VerticalAlignment="Center" />
+                                <TextBlock x:Name="CapsuleText"
+                                           Text="Docked"
+                                           FontFamily="{DynamicResource ShimaFontFamily}"
+                                           FontSize="11.5"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextPrimary}"
+                                           VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Grid>
+
+                        <!-- Vertical side-edge docked notch (uses ConcaveNotchGeometryBuilder.BuildSideEdge) -->
+                        <Grid x:Name="SideEdgeCapsule"
+                              Width="28"
+                              Height="136"
+                              Canvas.Left="0"
+                              Canvas.Top="56"
+                              Opacity="0"
+                              IsHitTestVisible="False">
+                            <Path x:Name="SideEdgeGlowPath"
+                                  Fill="Transparent"
+                                  Stroke="{DynamicResource BorderAuroraGlow}"
+                                  StrokeThickness="3"
+                                  Stretch="None"
+                                  IsHitTestVisible="False" />
+                            <Path x:Name="SideEdgeShapePath"
+                                  Fill="{DynamicResource SurfaceCollapsed}"
+                                  Stroke="{DynamicResource BorderAuroraGlow}"
+                                  StrokeThickness="1.5"
+                                  Stretch="None" />
+                            <StackPanel VerticalAlignment="Center"
+                                        HorizontalAlignment="Center"
+                                        Margin="2,14,2,14">
+                                <Ellipse Width="7"
+                                         Height="7"
+                                         Fill="{DynamicResource AgentStatusWorkingBrush}"
+                                         Margin="0,0,0,8" />
+                                <Border Width="4"
+                                        Height="28"
+                                        CornerRadius="2"
+                                        Background="{DynamicResource WaveformAuroraBrush}" />
+                            </StackPanel>
+                        </Grid>
+
+                        <!-- Drag pointer indicator -->
+                        <Grid x:Name="CursorPointer"
+                              Width="18"
+                              Height="18"
+                              Canvas.Left="261"
+                              Canvas.Top="14"
+                              IsHitTestVisible="False">
+                            <Ellipse Fill="{DynamicResource PickerReticleOuterBrush}"
+                                     Stroke="{DynamicResource PickerReticleInnerBrush}"
+                                     StrokeThickness="2" />
+                        </Grid>
+                    </Canvas>
+                </Border>
+
+                <!-- Bottom gesture caption pill -->
+                <Border HorizontalAlignment="Center"
+                        VerticalAlignment="Bottom"
+                        Margin="0,0,0,10"
+                        CornerRadius="12"
+                        Padding="14,5"
+                        Background="{DynamicResource SurfaceSettingsCard}"
+                        BorderBrush="{DynamicResource SettingsBorderSubtle}"
+                        BorderThickness="1">
+                    <TextBlock x:Name="GesturePhaseLabel"
+                               Text="Pull down to float anywhere"
+                               FontFamily="{DynamicResource ShimaFontFamily}"
+                               FontSize="12"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource SettingsTextPrimary}" />
+                </Border>
+            </Grid>
+        </Viewbox>
+    </Border>
+</demos:WhatsNewDemoSceneBase>

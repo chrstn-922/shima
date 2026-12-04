@@ -14,6 +14,8 @@ public sealed record MediaSessionSnapshot
 {
     public string SourceAppId { get; init; } = string.Empty;
 
+    public string? SourceWindowTitle { get; init; }
+
     public string Title { get; init; } = string.Empty;
 
     public string Artist { get; init; } = string.Empty;

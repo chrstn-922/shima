@@ -2,6 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:shell="clr-namespace:Shima.Presentation.Shell"
+        xmlns:theming="clr-namespace:Shima.Presentation.Theming"
         Title="Shima Dynamic Island"
         Width="136"
         Height="28"
@@ -26,29 +27,31 @@
         PreviewMouseLeftButtonUp="OnWindowPreviewMouseLeftButtonUp"
         LostMouseCapture="OnWindowLostMouseCapture"
         PreviewKeyDown="OnWindowPreviewKeyDown"
-        MouseRightButtonUp="OnWindowMouseRightButtonUp">
+        MouseRightButtonUp="OnWindowMouseRightButtonUp"
+        ContextMenuOpening="OnWindowContextMenuOpening">
     <Window.ContextMenu>
         <ContextMenu x:Name="IslandContextMenu"
-                     Background="{DynamicResource SurfaceSettingsCard}"
-                     BorderBrush="{DynamicResource SettingsBorderSubtle}"
-                     BorderThickness="1"
-                     Foreground="{DynamicResource TextPrimary}"
+                     Style="{DynamicResource ShimaContextMenuStyle}"
                      AutomationProperties.AutomationId="IslandContextMenu">
             <MenuItem Header="Hide for now"
-                      Foreground="{DynamicResource TextPrimary}"
+                      Style="{DynamicResource ShimaContextMenuItemStyle}"
+                      theming:ShimaUiProps.IconGeometry="{DynamicResource IconEyeOff}"
                       Click="OnHideForNowClicked"
                       AutomationProperties.AutomationId="MenuHideForNow" />
             <MenuItem Header="Settings"
-                      Foreground="{DynamicResource TextPrimary}"
+                      Style="{DynamicResource ShimaContextMenuItemStyle}"
+                      theming:ShimaUiProps.IconGeometry="{DynamicResource IconSliders}"
                       Click="OnMenuSettingsClicked"
                       AutomationProperties.AutomationId="MenuSettings" />
             <MenuItem Header="Notifications"
-                      Foreground="{DynamicResource TextPrimary}"
+                      Style="{DynamicResource ShimaContextMenuItemStyle}"
+                      theming:ShimaUiProps.IconGeometry="{DynamicResource IconBell}"
                       Click="OnMenuNotificationsClicked"
                       AutomationProperties.AutomationId="MenuNotifications" />
-            <Separator Background="{DynamicResource SettingsBorderSubtle}" />
+            <Separator Style="{DynamicResource ShimaContextMenuSeparatorStyle}" />
             <MenuItem Header="Quit Shima"
-                      Foreground="{DynamicResource SettingsDangerTextColor}"
+                      Style="{DynamicResource ShimaContextMenuDangerItemStyle}"
+                      theming:ShimaUiProps.IconGeometry="{DynamicResource IconPower}"
                       Click="OnMenuQuitClicked"
                       AutomationProperties.AutomationId="MenuQuit" />
         </ContextMenu>
@@ -99,6 +102,7 @@
     <Grid x:Name="WindowViewportGrid" Background="{x:Null}">
         <Grid x:Name="RootContainer"
               Width="136"
+              Height="28"
               HorizontalAlignment="Left"
               VerticalAlignment="Top"
               Background="{x:Null}">
@@ -116,13 +120,26 @@
                     </TransformGroup>
                 </Grid.RenderTransform>
 
-                <!-- Dedicated non-hit-testable shadow path keeps text glyphs sharp and zero shader overhead when Docked idle -->
-                <Path x:Name="IslandShadowPath"
-                      Fill="{DynamicResource SurfaceCollapsed}"
-                      StrokeThickness="0"
-                      Stretch="None"
-                      IsHitTestVisible="False"
-                      Visibility="Collapsed" />
+                <!-- Dedicated non-hit-testable shadow host keeps text glyphs sharp, zero shader overhead when Docked idle, and punches out interior in Glassmorphism so translucent glass never darkens -->
+                <Grid x:Name="IslandShadowHost" IsHitTestVisible="False">
+                    <Path x:Name="IslandShadowPath"
+                          Fill="{DynamicResource SurfaceCollapsed}"
+                          StrokeThickness="0"
+                          Stretch="None"
+                          IsHitTestVisible="False"
+                          Visibility="Collapsed" />
+                </Grid>
+
+                <!-- Outer multicolor ambient glow halo for AuroraGlow border style -->
+                <Grid x:Name="AuroraGlowHost" IsHitTestVisible="False" Visibility="Collapsed">
+                    <Path x:Name="AuroraGlowPath"
+                          Fill="Transparent"
+                          Stroke="{DynamicResource BorderAuroraGlow}"
+                          StrokeThickness="{DynamicResource AuroraAmbientGlowStrokeThickness}"
+                          Opacity="{DynamicResource AuroraAmbientGlowOpacity}"
+                          Stretch="None"
+                          IsHitTestVisible="False" />
+                </Grid>
 
                 <Path x:Name="NotchSurfacePath"
                       Fill="{DynamicResource SurfaceCollapsed}"
@@ -245,21 +262,35 @@
                 </Grid>
             </Grid>
 
-            <!-- Swallowed edge bump handle peeking out at edge -->
-            <Border x:Name="SwallowedBumpHandle"
-                    Width="48"
-                    Height="8"
-                    CornerRadius="4"
-                    Background="{DynamicResource SurfaceCollapsed}"
-                    BorderBrush="{DynamicResource BorderHairline}"
-                    BorderThickness="1"
-                    HorizontalAlignment="Center"
-                    VerticalAlignment="Top"
-                    Cursor="Hand"
-                    Visibility="Collapsed"
-                    MouseLeftButtonUp="OnSwallowedBumpClicked"
-                    AutomationProperties.Name="Restore hidden island"
-                    AutomationProperties.AutomationId="SwallowedBumpHandle" />
+            <!-- Swallowed edge bump handle + generous invisible hit-target wrapper -->
+            <Grid x:Name="SwallowedBumpHitTarget"
+                  Width="80"
+                  Height="24"
+                  HorizontalAlignment="Center"
+                  VerticalAlignment="Top"
+                  Background="Transparent"
+                  Cursor="Hand"
+                  ForceCursor="True"
+                  Visibility="Collapsed"
+                  PreviewMouseLeftButtonDown="OnSwallowedBumpPreviewMouseLeftButtonDown"
+                  PreviewMouseMove="OnSwallowedBumpPreviewMouseMove"
+                  PreviewMouseLeftButtonUp="OnSwallowedBumpPreviewMouseLeftButtonUp"
+                  LostMouseCapture="OnSwallowedBumpLostMouseCapture"
+                  AutomationProperties.Name="Restore hidden island"
+                  AutomationProperties.AutomationId="SwallowedBumpHitTarget">
+                <Border x:Name="SwallowedBumpHandle"
+                        Width="48"
+                        Height="8"
+                        CornerRadius="0,0,6,6"
+                        Background="{DynamicResource SurfaceCollapsed}"
+                        BorderBrush="{DynamicResource BorderHairline}"
+                        BorderThickness="1,0,1,1"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Top"
+                        Visibility="Collapsed"
+                        AutomationProperties.Name="Restore hidden island"
+                        AutomationProperties.AutomationId="SwallowedBumpHandle" />
+            </Grid>
         </Grid>
     </Grid>
 </Window>

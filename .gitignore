@@ -39,3 +39,5 @@ artifacts/
 .specify/
 AGENTS.md
 .ignore
+
+unslop/
