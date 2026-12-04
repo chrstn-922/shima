@@ -47,13 +47,13 @@ powershell -Command "irm https://github.com/chrstn-922/shima/releases/download/v
 Each widget can be enabled, disabled, reordered, or configured independently in **Settings**:
 
 - **Clock** — Local time, date, UTC offset, multi-city world clock, and 12h/24h formatting.
-- **Now Playing** — System media metadata, album artwork, transport controls, and seek bar via Windows GSMTC.
+- **Now Playing** — System media metadata, album artwork, transport controls, seek bar, 3-state 5-bar waveform (with Aurora + Glow styling), and live SMTC source labels via Windows GSMTC.
 - **Focus Timer** — Pomodoro and custom intervals with Zen mode (white/pink/brown ambient noise and crash-safe screen dimming/grayscale).
 - **Notes** — Multi-note scratchpad with explicit Save (`Ctrl+S`), draft persistence, search, and note navigation.
 - **Inbox** — Native Windows notification feed grouped by app, DND-aware, with bidirectional Action Center dismissal.
 - **Clipboard** — Local text and image history with pin, search, pause, clear, and automatic password-manager exclusion.
 - **Volume Mixer** — Per-app Windows audio volume sliders and mute toggles synced in real time.
-- **Developer Activity** — Opt-in Claude Code and OpenCode integration showing `Working`, `Needs attention`, `Awaiting approval`, and `Finished` states with inline Allow/Deny actions.
+- **Developer Activity** — Opt-in Claude Code and OpenCode integration showing `Working`, `Needs attention`, `Awaiting approval`, and `Finished` states with inline Allow/Deny actions and a strict real-only progress bar (0% pulsing pip, 10s green hold, 3s blink, center collapse).
 
 ### Developer Activity Setup
 
@@ -76,6 +76,9 @@ Active turns light up the collapsed notch status bar (**Working** green, **Await
 Click **Allow** or **Deny** inside the expanded Dynamic Island (or swap `"PermissionRequest"` for `"Stop"` to trigger a quick green **Finished** flash).
 
 ### Customization & Privacy
+- **Surface & Border Styles** — **Solid Dark** and **Glassmorphism** surfaces paired with **Classic**, **Thin Mono**, and **Aurora + Glow** border presets.
+- **Shell Gestures & Edge Docking** — Pull-to-detach (**Floating Pill**), push-to-dock (**Docked Notch**), **Left/Right** edge docking with concave geometry, and **Hide for Now** (right-click context menu, hidden bump, swipe/click restore).
+- **Settings, What's New & Accessibility** — Redesigned Settings UI with a live miniature preview, interactive **"What's new with Shima?"** showcase, and full **Reduced Motion** support.
 - **Appearance System** — Six customizable color tokens (Background, Accent, Border, Highlight/Glow, Text, Icon) for both collapsed and expanded states, 6 built-in themes, custom presets, live preview, and WCAG contrast warnings.
 - **Advanced Color Picker** — 2D saturation/brightness field, 0–360° hue slider, synchronized HEX/RGB/HSB inputs, and recent color swatches.
 - **Local-First by Default** — Settings, notes, clipboard history, and notifications are stored locally in `%LOCALAPPDATA%\Shima\` using SQLite (WAL mode) and atomic JSON files. Core features make zero network requests.
