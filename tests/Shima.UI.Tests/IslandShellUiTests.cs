@@ -1111,7 +1111,7 @@ public sealed class IslandShellUiTests
         {
             if (Directory.Exists(tempDir))
             {
-                Directory.Delete(tempDir, recursive: true);
+                TryDeleteDirectoryWithRetry(tempDir);
             }
         }
     }
@@ -1455,7 +1455,7 @@ public sealed class IslandShellUiTests
         {
             if (Directory.Exists(tempDir))
             {
-                Directory.Delete(tempDir, recursive: true);
+                TryDeleteDirectoryWithRetry(tempDir);
             }
         }
     }
@@ -1663,7 +1663,7 @@ public sealed class IslandShellUiTests
         {
             if (Directory.Exists(tempDir))
             {
-                Directory.Delete(tempDir, recursive: true);
+                TryDeleteDirectoryWithRetry(tempDir);
             }
         }
     }
@@ -2634,7 +2634,7 @@ public sealed class IslandShellUiTests
         {
             if (Directory.Exists(tempDir))
             {
-                Directory.Delete(tempDir, recursive: true);
+                TryDeleteDirectoryWithRetry(tempDir);
             }
         }
     }
@@ -3928,7 +3928,7 @@ public sealed class IslandShellUiTests
         {
             if (Directory.Exists(tempDir))
             {
-                Directory.Delete(tempDir, recursive: true);
+                TryDeleteDirectoryWithRetry(tempDir);
             }
         }
     }
@@ -4444,7 +4444,40 @@ public sealed class IslandShellUiTests
         {
             if (Directory.Exists(tempDir))
             {
-                Directory.Delete(tempDir, recursive: true);
+                TryDeleteDirectoryWithRetry(tempDir);
+            }
+        }
+    }
+
+    private static void TryDeleteDirectoryWithRetry(string path)
+    {
+        for (var attempt = 0; attempt < 10; attempt++)
+        {
+            try
+            {
+                if (!Directory.Exists(path))
+                {
+                    return;
+                }
+
+                Directory.Delete(path, recursive: true);
+                return;
+            }
+            catch (IOException) when (attempt < 9)
+            {
+                Thread.Sleep(50);
+            }
+            catch (UnauthorizedAccessException) when (attempt < 9)
+            {
+                Thread.Sleep(50);
+            }
+            catch (IOException)
+            {
+                return;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return;
             }
         }
     }
