@@ -24,6 +24,37 @@ Shima sits flush at the top-center edge of your Windows screen, stays collapsed 
 | :---: | :---: |
 | ![Expanded Widget View](docs/media/extended-island.png) | ![Settings Window](docs/media/settings.png) |
 
+## What's New in v1.1.0
+
+### Glassmorphism & Aurora + Glow
+
+https://github.com/user-attachments/assets/50cb1cf9-3a42-4148-aeda-d6939db22947
+
+### Pull-to-Detach, Push-to-Dock & Side-Edge Docking
+
+https://github.com/user-attachments/assets/2fbce400-82d4-44e6-ab04-2c2b600135e0
+
+<details>
+<summary>More v1.1.0 Previews (Now Playing, Hide for Now, Settings, Developer Activity)</summary>
+
+### Now Playing Live Waveform & Sources
+
+https://github.com/user-attachments/assets/62a3fe24-d611-4a7e-a01a-f9567870cd87
+
+### Hide for Now
+
+https://github.com/user-attachments/assets/32835f9d-db5f-44f5-b9b8-d3b356dace32
+
+### Redesigned Settings & Live Preview
+
+https://github.com/user-attachments/assets/222c080e-74eb-4b08-b7da-6b626d4320d7
+
+### Developer Activity Progress Bar
+
+https://github.com/user-attachments/assets/5347501d-4387-4009-85a8-22dfbe510d69
+
+</details>
+
 ## Installation
 
 1. Download [**`Shima-Setup-1.1.0-win-x64.exe`**](https://github.com/chrstn-922/shima/releases/download/v1.1.0/Shima-Setup-1.1.0-win-x64.exe) (or [**`Shima-Setup-1.1.0-win-arm64.exe`**](https://github.com/chrstn-922/shima/releases/download/v1.1.0/Shima-Setup-1.1.0-win-arm64.exe) for ARM64 devices) from the [v1.1.0 release page](https://github.com/chrstn-922/shima/releases/tag/v1.1.0).
@@ -55,25 +86,34 @@ Each widget can be enabled, disabled, reordered, or configured independently in 
 - **Volume Mixer** — Per-app Windows audio volume sliders and mute toggles synced in real time.
 - **Developer Activity** — Opt-in Claude Code and OpenCode integration showing `Working`, `Needs attention`, `Awaiting approval`, and `Finished` states with inline Allow/Deny actions and a strict real-only progress bar (0% pulsing pip, 10s green hold, 3s blink, center collapse).
 
-### Developer Activity Setup
+### AI Coding Assistant Setup (Optional)
 
-**What triggers it:** Developer Activity listens only to opt-in local events from AI coding agents (no background port scanning or Git/IDE polling):
+If you use AI coding tools like **Claude Code** or **OpenCode**, Shima can show their live status right on your Dynamic Island—so you don't have to keep switching back to your terminal to check if they're done.
+
+- **What you'll see:** A small status bar lights up on the island when your assistant is **Working** (green), **Needs your approval** (coral), or **Finished** (solid green for 10 seconds).
+- **Quick actions:** Hover or click the island to see what it's asking and click **Allow** or **Deny** directly from there.
+- **Privacy:** This feature is **off by default**. Shima only listens when you turn it on, and everything stays on your computer.
+
+**How to turn it on:**
+1. Right-click the Shima icon in your Windows taskbar tray and open **Settings**.
+2. Go to **Widgets** and turn on **Developer Activity**.
+3. Go to **Developer Integrations** in the sidebar:
+   - **For Claude Code:** Turn on Claude Code tracking, click **Install Claude hooks** (Shima automatically backs up your settings first), then click **Check health**.
+   - **For OpenCode:** Turn on OpenCode tracking, click **Save developer settings**, click **Install OpenCode plugin** (or make sure `opencode serve` is running), then click **Check health**.
+
+<details>
+<summary>Technical details & quick test command (for developers)</summary>
+
 - **Claude Code:** Runs `Shima.AgentBridge.exe` from lifecycle hooks (`PreToolUse`, `PermissionRequest`, `Notification`, `Stop`, `SubagentStop`) over a local Named Pipe (`\\.\pipe\shima-agent-bridge`).
-- **OpenCode:** Connects to a local `opencode serve` loopback endpoint (`http://localhost:4096` / `http://127.0.0.1:*`) and/or the optional plugin bridge (`%USERPROFILE%\.config\opencode\plugins\shima-bridge.ts`). *(Standalone OpenCode TUI without `opencode serve` or the plugin is not monitored.)*
+- **OpenCode:** Connects to a local `opencode serve` loopback endpoint (`http://localhost:4096` / `http://127.0.0.1:*`) and/or the plugin bridge (`%USERPROFILE%\.config\opencode\plugins\shima-bridge.ts`). Standalone OpenCode TUI without `opencode serve` or the plugin is not monitored.
 
-Active turns light up the collapsed notch status bar (**Working** green, **Awaiting approval** / **Needs attention** coral, **Finished** full green for 10s) and show session rows with inline **Allow** / **Deny** buttons when expanded.
-
-**Configure in Settings:**
-1. Open Shima **Settings** (via the system tray icon) and ensure **Developer Activity** is enabled under **Widgets**.
-2. Open **Developer Integrations** in the sidebar:
-   - **Claude Code:** Check **Enable Claude Code local hook bridge (opt-in)**, click **Install Claude hooks** (backs up `%USERPROFILE%\.claude\settings.json` first), then click **Check health**.
-   - **OpenCode:** Check **Enable OpenCode local server tracking (opt-in)**, confirm your `http://localhost:*` / `http://127.0.0.1:*` URL (plus optional server password), click **Save developer settings**, optionally click **Install OpenCode plugin**, and click **Check health**.
-
-**Quick test:** Run a task in Claude Code or `opencode serve`, or pipe a test hook event into `Shima.AgentBridge.exe` from PowerShell (with Claude Code opt-in enabled):
+**Quick test (PowerShell):** With Claude Code tracking enabled, send a sample approval request:
 ```powershell
 '{"session_id":"demo-1","cwd":"C:\\repos\\demo","hook_event_name":"PermissionRequest","tool_name":"Bash","tool_input":{"command":"dotnet test"}}' | & "$env:ProgramFiles\Shima\Shima.AgentBridge.exe" --shima-managed
 ```
-Click **Allow** or **Deny** inside the expanded Dynamic Island (or swap `"PermissionRequest"` for `"Stop"` to trigger a quick green **Finished** flash).
+Click **Allow** or **Deny** inside the expanded island (or swap `"PermissionRequest"` for `"Stop"` to trigger the green **Finished** state).
+
+</details>
 
 ### Customization & Privacy
 - **Surface & Border Styles** — **Solid Dark** and **Glassmorphism** surfaces paired with **Classic**, **Thin Mono**, and **Aurora + Glow** border presets.
