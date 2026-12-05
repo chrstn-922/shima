@@ -41,3 +41,35 @@ AGENTS.md
 .ignore
 
 unslop/
+
+# Test & coverage outputs
+*.trx
+*.coverage
+*.coveragexml
+coverage/
+
+# Publish & bundle outputs
+publish/
+out/
+
+# Logs, backups & temp files
+*.log
+logs/
+*.tmp
+*.bak
+
+# OS metadata
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# Node / Remotion
+node_modules/
+.remotion/
+
+# Local tooling caches
+.codegraph/
+.claude/
+
+# Docs
+docs/
